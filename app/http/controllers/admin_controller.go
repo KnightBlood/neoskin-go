@@ -300,7 +300,7 @@ func (r *AdminController) Status(ctx httpctx.Context) *web.Response {
 			"env":     envOr("APP_ENV", "production"),
 			"debug":   envOr("APP_DEBUG", "false"),
 			"commit":  "",
-			"laravel": "Goravel v1.18",
+			"laravel": "laravel-go v0.1.1",
 		},
 		"server": httpctx.Json{
 			"php": runtime.Version(),
