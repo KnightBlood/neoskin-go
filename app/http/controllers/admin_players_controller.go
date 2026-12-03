@@ -5,7 +5,9 @@ import (
 	"fmt"
 	nethttp "net/http"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/internal/db"
 	"neoskin/internal/model"
@@ -20,7 +22,7 @@ func NewAdminPlayersController() *AdminPlayersController {
 }
 
 // List 处理 GET /admin/players/list、/api/admin/players。
-func (r *AdminPlayersController) List(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminPlayersController) List(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -48,7 +50,7 @@ func (r *AdminPlayersController) List(ctx goravelhttp.Context) goravelhttp.Respo
 }
 
 // Name 处理 PUT /admin/players/{player}/name。
-func (r *AdminPlayersController) Name(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminPlayersController) Name(ctx httpctx.Context) *web.Response {
 	player, _, conn, dialect, resp := r.target(ctx)
 	if resp != nil {
 		return resp
@@ -60,18 +62,18 @@ func (r *AdminPlayersController) Name(ctx goravelhttp.Context) goravelhttp.Respo
 	}
 	players := repo.NewPlayerRepository(conn, dialect)
 	if existing, _ := players.FindDetailByName(name); existing != nil && existing.PID != player.PID {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.player.rename.repeated"),
 		})
 	}
 	if err := players.UpdateName(player.PID, name); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{"code": 0, "message": t(ctx, "admin.players.name.success", "player", name)})
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 0, "message": t(ctx, "admin.players.name.success", "player", name)})
 }
 
 // Owner 处理 PUT /admin/players/{player}/owner。
-func (r *AdminPlayersController) Owner(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminPlayersController) Owner(ctx httpctx.Context) *web.Response {
 	player, _, conn, dialect, resp := r.target(ctx)
 	if resp != nil {
 		return resp
@@ -86,20 +88,20 @@ func (r *AdminPlayersController) Owner(ctx goravelhttp.Context) goravelhttp.Resp
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if owner == nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "admin.users.operations.non-existent"),
 		})
 	}
 	if err := repo.NewPlayerRepository(conn, dialect).UpdateOwner(player.PID, uid); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "admin.players.owner.success", "player", player.Name, "user", owner.Nickname),
 	})
 }
 
 // Texture 处理 PUT /admin/players/{player}/textures。
-func (r *AdminPlayersController) Texture(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminPlayersController) Texture(ctx httpctx.Context) *web.Response {
 	player, _, conn, dialect, resp := r.target(ctx)
 	if resp != nil {
 		return resp
@@ -115,7 +117,7 @@ func (r *AdminPlayersController) Texture(ctx goravelhttp.Context) goravelhttp.Re
 			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 		}
 		if texture == nil {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "admin.players.textures.non-existent", "tid", fmt.Sprint(tid)),
 			})
 		}
@@ -130,13 +132,13 @@ func (r *AdminPlayersController) Texture(ctx goravelhttp.Context) goravelhttp.Re
 		UpdateTextures(player.PID, tidSkin, tidCape); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "admin.players.textures.success", "player", player.Name),
 	})
 }
 
 // Delete 处理 DELETE /admin/players/{player}。
-func (r *AdminPlayersController) Delete(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminPlayersController) Delete(ctx httpctx.Context) *web.Response {
 	player, _, conn, dialect, resp := r.target(ctx)
 	if resp != nil {
 		return resp
@@ -144,11 +146,11 @@ func (r *AdminPlayersController) Delete(ctx goravelhttp.Context) goravelhttp.Res
 	if err := repo.NewPlayerRepository(conn, dialect).Delete(player.PID); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{"code": 0, "message": t(ctx, "admin.players.delete.success")})
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 0, "message": t(ctx, "admin.players.delete.success")})
 }
 
-func (r *AdminPlayersController) target(ctx goravelhttp.Context) (*model.PlayerDetail,
-	*model.User, *sql.DB, *db.Dialect, goravelhttp.Response) {
+func (r *AdminPlayersController) target(ctx httpctx.Context) (*model.PlayerDetail,
+	*model.User, *sql.DB, *db.Dialect, *web.Response) {
 	admin, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return nil, nil, nil, nil, resp

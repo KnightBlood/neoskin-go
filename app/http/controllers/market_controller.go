@@ -3,7 +3,9 @@ package controllers
 import (
 	nethttp "net/http"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/internal/plugin"
 	"neoskin/internal/service"
@@ -17,8 +19,8 @@ func NewMarketController() *MarketController {
 
 const defaultRegistry = "https://plugin.blessing.dreamcraft.eu.org/registry_{lang}.json"
 
-func (r *MarketController) manager(ctx goravelhttp.Context) (*plugin.Manager,
-	*service.Option, goravelhttp.Response) {
+func (r *MarketController) manager(ctx httpctx.Context) (*plugin.Manager,
+	*service.Option, *web.Response) {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return nil, nil, resp
@@ -28,7 +30,7 @@ func (r *MarketController) manager(ctx goravelhttp.Context) (*plugin.Manager,
 }
 
 // List 处理 GET /admin/plugins/market/list。
-func (r *MarketController) List(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *MarketController) List(ctx httpctx.Context) *web.Response {
 	manager, options, resp := r.manager(ctx)
 	if resp != nil {
 		return resp
@@ -39,12 +41,12 @@ func (r *MarketController) List(ctx goravelhttp.Context) goravelhttp.Response {
 	}
 	packages, err := plugin.FetchRegistry(registry, "zh_CN")
 	if err != nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "admin.plugins.market.connection-error", "error", err.Error()),
 		})
 	}
 
-	data := make([]goravelhttp.Json, 0, len(packages))
+	data := make([]httpctx.Json, 0, len(packages))
 	for _, item := range packages {
 		installed := any(false)
 		canUpdate := false
@@ -52,12 +54,12 @@ func (r *MarketController) List(ctx goravelhttp.Context) goravelhttp.Response {
 			installed = current.Manifest.Version
 			canUpdate = plugin.VersionGreater(item.Version, current.Manifest.Version)
 		}
-		data = append(data, goravelhttp.Json{
+		data = append(data, httpctx.Json{
 			"name": item.Name, "title": item.Title, "description": item.Description,
 			"version": item.Version, "readme": item.Readme,
-			"dist":    goravelhttp.Json{"url": item.Dist.URL},
+			"dist":    httpctx.Json{"url": item.Dist.URL},
 			"require": item.Require,
-			"dependencies": goravelhttp.Json{
+			"dependencies": httpctx.Json{
 				"all": item.Require, "unsatisfied": []any{},
 			},
 			"installed": installed, "can_update": canUpdate,
@@ -67,7 +69,7 @@ func (r *MarketController) List(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // Download 处理 POST /admin/plugins/market/download。
-func (r *MarketController) Download(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *MarketController) Download(ctx httpctx.Context) *web.Response {
 	manager, options, resp := r.manager(ctx)
 	if resp != nil {
 		return resp
@@ -79,7 +81,7 @@ func (r *MarketController) Download(ctx goravelhttp.Context) goravelhttp.Respons
 	}
 	packages, err := plugin.FetchRegistry(registry, "zh_CN")
 	if err != nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "admin.plugins.market.connection-error", "error", err.Error()),
 		})
 	}
@@ -91,16 +93,16 @@ func (r *MarketController) Download(ctx goravelhttp.Context) goravelhttp.Respons
 		}
 	}
 	if target == nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "admin.plugins.market.non-existent", "plugin", name),
 		})
 	}
 	if err := manager.DownloadPackage(target.Dist.URL); err != nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": err.Error(),
 		})
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "admin.plugins.market.install-success"),
 	})
 }

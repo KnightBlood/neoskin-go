@@ -6,7 +6,9 @@ import (
 	"os"
 	"strings"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/internal/plugin"
 	"neoskin/internal/service"
@@ -18,7 +20,7 @@ func NewPluginController() *PluginController {
 	return &PluginController{}
 }
 
-func (r *PluginController) Data(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *PluginController) Data(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -28,9 +30,9 @@ func (r *PluginController) Data(ctx goravelhttp.Context) goravelhttp.Response {
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	data := make([]goravelhttp.Json, 0, len(plugins))
+	data := make([]httpctx.Json, 0, len(plugins))
 	for _, item := range plugins {
-		icon := goravelhttp.Json{"fa": "plug", "faType": "fas", "bg": "navy"}
+		icon := httpctx.Json{"fa": "plug", "faType": "fas", "bg": "navy"}
 		if item.Manifest.Enchants != nil {
 			if custom, ok := item.Manifest.Enchants["icon"].(map[string]any); ok {
 				for key, value := range custom {
@@ -38,7 +40,7 @@ func (r *PluginController) Data(ctx goravelhttp.Context) goravelhttp.Response {
 				}
 			}
 		}
-		data = append(data, goravelhttp.Json{
+		data = append(data, httpctx.Json{
 			"name": item.Manifest.Name, "title": item.Manifest.Title,
 			"description": item.Manifest.Description, "version": item.Manifest.Version,
 			"enabled": item.Enabled, "readme": hasReadme(manager, item),
@@ -48,7 +50,7 @@ func (r *PluginController) Data(ctx goravelhttp.Context) goravelhttp.Response {
 	return ctx.Response().Json(nethttp.StatusOK, data)
 }
 
-func (r *PluginController) Manage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *PluginController) Manage(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -60,7 +62,7 @@ func (r *PluginController) Manage(ctx goravelhttp.Context) goravelhttp.Response 
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if item == nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{"code": 1, "message": t(ctx, "admin.plugins.operations.not-found")})
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 1, "message": t(ctx, "admin.plugins.operations.not-found")})
 	}
 	switch ctx.Request().Input("action") {
 	case "enable":
@@ -70,24 +72,24 @@ func (r *PluginController) Manage(ctx goravelhttp.Context) goravelhttp.Response 
 			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 		}
 		plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventPluginWasEnabled, Payload: name})
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{"code": 0, "message": t(ctx, "admin.plugins.operations.enabled", "plugin", name)})
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 0, "message": t(ctx, "admin.plugins.operations.enabled", "plugin", name)})
 	case "disable":
 		if err := manager.SetEnabled(name, false); err != nil {
 			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 		}
 		plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventPluginWasDisabled, Payload: name})
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{"code": 0, "message": t(ctx, "admin.plugins.operations.disabled", "plugin", name)})
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 0, "message": t(ctx, "admin.plugins.operations.disabled", "plugin", name)})
 	case "delete":
 		if err := manager.Delete(name); err != nil {
 			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 		}
 		plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventPluginWasDeleted, Payload: name})
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{"code": 0, "message": t(ctx, "admin.plugins.operations.deleted")})
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 0, "message": t(ctx, "admin.plugins.operations.deleted")})
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{"code": 1, "message": t(ctx, "admin.invalid-action")})
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 1, "message": t(ctx, "admin.invalid-action")})
 }
 
-func (r *PluginController) Readme(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *PluginController) Readme(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -104,11 +106,11 @@ func (r *PluginController) Readme(ctx goravelhttp.Context) goravelhttp.Response 
 	return ctx.Response().String(nethttp.StatusOK, body)
 }
 
-func (r *PluginController) Config(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *PluginController) Config(ctx httpctx.Context) *web.Response {
 	return ctx.Response().String(nethttp.StatusNotFound, "No config.")
 }
 
-func (r *PluginController) Upload(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *PluginController) Upload(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -119,13 +121,13 @@ func (r *PluginController) Upload(ctx goravelhttp.Context) goravelhttp.Response 
 	}
 	manager := plugin.NewManager("", service.NewOption(conn, dialect))
 	if err := manager.ExtractZip(upload.File()); err != nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{"code": 1, "message": err.Error()})
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 1, "message": err.Error()})
 	}
 	_ = os.Remove(upload.File())
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{"code": 0, "message": t(ctx, "admin.plugins.market.install-success")})
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 0, "message": t(ctx, "admin.plugins.market.install-success")})
 }
 
-func (r *PluginController) Wget(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *PluginController) Wget(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -147,12 +149,12 @@ func (r *PluginController) Wget(ctx goravelhttp.Context) goravelhttp.Response {
 
 	manager := plugin.NewManager("", service.NewOption(conn, dialect))
 	if err := manager.Download(url, path); err != nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{"code": 1, "message": err.Error()})
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 1, "message": err.Error()})
 	}
 	if err := manager.ExtractZip(path); err != nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{"code": 1, "message": err.Error()})
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 1, "message": err.Error()})
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{"code": 0, "message": t(ctx, "admin.plugins.market.install-success")})
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 0, "message": t(ctx, "admin.plugins.market.install-success")})
 }
 
 func hasReadme(manager *plugin.Manager, item plugin.Plugin) bool {

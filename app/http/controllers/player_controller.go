@@ -10,7 +10,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/internal/auth"
 	"neoskin/internal/db"
@@ -44,13 +46,13 @@ func toPlayerJSON(player model.Player) playerJSON {
 }
 
 // List 处理 GET /api/players、/user/player/list、/user/player。
-func (r *PlayerController) List(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *PlayerController) List(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -72,13 +74,13 @@ func (r *PlayerController) List(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // Add 处理 POST /api/players、POST /user/player。
-func (r *PlayerController) Add(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *PlayerController) Add(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -95,14 +97,14 @@ func (r *PlayerController) Add(ctx goravelhttp.Context) goravelhttp.Response {
 		return validationFailed(ctx, map[string][]string{"name": {message}})
 	}
 	if existing, _ := players.FindDetailByName(name); existing != nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.player.add.repeated"),
 		})
 	}
 
 	cost := options.Int("score_per_player", 100)
 	if user.Score < cost {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 7, "message": fmt.Sprintf("You need %d points to add a player.", cost),
 		})
 	}
@@ -119,13 +121,13 @@ func (r *PlayerController) Add(ctx goravelhttp.Context) goravelhttp.Response {
 
 	player, _ := players.FindByID(pid)
 	plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventPlayerWasAdded, Payload: pid})
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "user.player.add.success", "name", name), "data": toPlayerJSON(*player),
 	})
 }
 
 // Delete 处理 DELETE /api/players/{player}、/user/player/{player}。
-func (r *PlayerController) Delete(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *PlayerController) Delete(ctx httpctx.Context) *web.Response {
 	player, user, conn, dialect, resp := r.owned(ctx)
 	if resp != nil {
 		return resp
@@ -144,13 +146,13 @@ func (r *PlayerController) Delete(ctx goravelhttp.Context) goravelhttp.Response 
 	}
 	plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventPlayerWasDeleted, Payload: player.PID})
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "user.player.delete.success", "name", player.Name),
 	})
 }
 
 // Rename 处理 PUT /api/players/{player}/name、/user/player/{player}/name。
-func (r *PlayerController) Rename(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *PlayerController) Rename(ctx httpctx.Context) *web.Response {
 	player, _, conn, dialect, resp := r.owned(ctx)
 	if resp != nil {
 		return resp
@@ -163,7 +165,7 @@ func (r *PlayerController) Rename(ctx goravelhttp.Context) goravelhttp.Response 
 		return validationFailed(ctx, map[string][]string{"name": {message}})
 	}
 	if existing, _ := players.FindDetailByName(name); existing != nil && existing.PID != player.PID {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.player.rename.repeated"),
 		})
 	}
@@ -174,13 +176,13 @@ func (r *PlayerController) Rename(ctx goravelhttp.Context) goravelhttp.Response 
 	updated, _ := players.FindByID(player.PID)
 	plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventPlayerProfileUpdated,
 		Payload: map[string]any{"pid": player.PID, "action": "rename"}})
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "user.player.rename.success", "old", player.Name, "new", name), "data": toPlayerJSON(*updated),
 	})
 }
 
 // SetTextures 处理 PUT /api/players/{player}/textures、/user/player/{player}/textures。
-func (r *PlayerController) SetTextures(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *PlayerController) SetTextures(ctx httpctx.Context) *web.Response {
 	player, user, conn, dialect, resp := r.owned(ctx)
 	if resp != nil {
 		return resp
@@ -201,7 +203,7 @@ func (r *PlayerController) SetTextures(ctx goravelhttp.Context) goravelhttp.Resp
 			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 		}
 		if texture == nil {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "skinlib.non-existent"),
 			})
 		}
@@ -210,7 +212,7 @@ func (r *PlayerController) SetTextures(ctx goravelhttp.Context) goravelhttp.Resp
 			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 		}
 		if !ok {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "user.closet.remove.non-existent"),
 			})
 		}
@@ -227,13 +229,13 @@ func (r *PlayerController) SetTextures(ctx goravelhttp.Context) goravelhttp.Resp
 	updated, _ := players.FindByID(player.PID)
 	plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventPlayerProfileUpdated,
 		Payload: map[string]any{"pid": player.PID, "action": "textures"}})
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "user.player.set.success", "name", player.Name), "data": toPlayerJSON(*updated),
 	})
 }
 
 // ClearTextures 处理 DELETE /api/players/{player}/textures、/user/player/{player}/textures。
-func (r *PlayerController) ClearTextures(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *PlayerController) ClearTextures(ctx httpctx.Context) *web.Response {
 	player, _, conn, dialect, resp := r.owned(ctx)
 	if resp != nil {
 		return resp
@@ -264,20 +266,20 @@ func (r *PlayerController) ClearTextures(ctx goravelhttp.Context) goravelhttp.Re
 	plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventPlayerProfileUpdated,
 		Payload: map[string]any{"pid": player.PID, "action": "clear_textures"}})
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "user.player.clear.success", "name", player.Name),
 	})
 }
 
-func (r *PlayerController) owned(ctx goravelhttp.Context) (*model.Player, *model.User,
-	*sql.DB, *db.Dialect, goravelhttp.Response) {
+func (r *PlayerController) owned(ctx httpctx.Context) (*model.Player, *model.User,
+	*sql.DB, *db.Dialect, *web.Response) {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return nil, nil, nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
 		return nil, nil, nil, nil, ctx.Response().Json(nethttp.StatusUnauthorized,
-			goravelhttp.Json{"message": "Unauthenticated."})
+			httpctx.Json{"message": "Unauthenticated."})
 	}
 	if denied := requireVerifiedOnUserRoutes(ctx, user, service.NewOption(conn, dialect)); denied != nil {
 		return nil, nil, nil, nil, denied
@@ -293,18 +295,18 @@ func (r *PlayerController) owned(ctx goravelhttp.Context) (*model.Player, *model
 	}
 	if player.UID != user.UID {
 		return nil, nil, nil, nil, ctx.Response().Json(nethttp.StatusForbidden,
-			goravelhttp.Json{"code": 1, "message": t(ctx, "skinlib.no-permission")})
+			httpctx.Json{"code": 1, "message": t(ctx, "skinlib.no-permission")})
 	}
 
 	return player, user, conn, dialect, nil
 }
 
-func currentUser(ctx goravelhttp.Context) (*model.User, *sql.DB, *db.Dialect, error) {
+func currentUser(ctx httpctx.Context) (*model.User, *sql.DB, *db.Dialect, error) {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	user, err := auth.CurrentUser(ctx, repo.NewUserRepository(conn, dialect))
+	user, _, err := auth.CurrentUser(ctx.Raw(), repo.NewUserRepository(conn, dialect))
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -314,7 +316,7 @@ func currentUser(ctx goravelhttp.Context) (*model.User, *sql.DB, *db.Dialect, er
 // validatePlayerName 复刻 PHP `Rules\PlayerName` + `min/max` 规则：
 // 空值 → required；规则不符 → user.player.player-name-rule.<rule>；
 // 长度按字符计（等价 PHP mb_strlen）→ min/max.string。返回空串表示通过。
-func validatePlayerName(ctx goravelhttp.Context, options *service.Option, field, name string) string {
+func validatePlayerName(ctx httpctx.Context, options *service.Option, field, name string) string {
 	minLength := options.Int("player_name_length_min", 3)
 	maxLength := options.Int("player_name_length_max", 16)
 	if name == "" {

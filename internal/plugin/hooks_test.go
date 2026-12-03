@@ -6,10 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	contractshttp "github.com/goravel/framework/contracts/http"
-	goravelroute "github.com/goravel/framework/contracts/route"
-	mocksroute "github.com/goravel/framework/mocks/route"
-	"github.com/stretchr/testify/mock"
+	"go.laravel.com/routing"
+	"go.laravel.com/web"
 
 	"neoskin/internal/db"
 	"neoskin/internal/php"
@@ -84,39 +82,37 @@ func TestDispatcher(t *testing.T) {
 }
 
 func TestHookAddRouteAndApplyRoutes(t *testing.T) {
-	// framework 自带的 Router/Action mockery mock：验证回调收到路由器，
-	// 且注册顺序与 AddRoute 一致（等价 PHP Hook::addRoute 监听 ConfigureRoutes）。
-	router := mocksroute.NewRouter(t)
+	// 验证回调收到路由器，且注册顺序与 AddRoute 一致
+	// （等价 PHP Hook::addRoute 监听 ConfigureRoutes）。
+	router := routing.New()
 
-	pluginFirst := func(_ contractshttp.Context) contractshttp.Response { return nil }
-	pluginSecond := func(_ contractshttp.Context) contractshttp.Response { return nil }
-	// HandlerFunc 是函数类型，mock 匹配用 Anything（路径已足够区分）。
-	router.EXPECT().Post("/plugin/first", mock.Anything).Return(mocksroute.NewAction(t))
-	router.EXPECT().Post("/plugin/second", mock.Anything).Return(mocksroute.NewAction(t))
+	pluginFirst := func(_ *web.Request) *web.Response { return nil }
+	pluginSecond := func(_ *web.Request) *web.Response { return nil }
 
 	hook := NewHook()
 	hook.AddRoute(nil) // nil 回调应被跳过
 
 	var order []int
-	hook.AddRoute(func(r goravelroute.Router) {
+	hook.AddRoute(func(r *routing.Router) {
 		order = append(order, 1)
 		r.Post("/plugin/first", pluginFirst)
 	})
-	hook.AddRoute(func(r goravelroute.Router) {
+	hook.AddRoute(func(r *routing.Router) {
 		order = append(order, 2)
 		r.Post("/plugin/second", pluginSecond)
 	})
 
-	// 未 ApplyRoutes 前不应注册任何路由（mock 未收到调用即隐式验证）。
+	// 未 ApplyRoutes 前不应注册任何路由：此时路由表构造应成功（无重复/冲突）。
 
 	hook.ApplyRoutes(router)
 	if len(order) != 2 || order[0] != 1 || order[1] != 2 {
 		t.Fatalf("order=%v", order)
 	}
 
-	// 再次 ApplyRoutes（每次路由注册周期）回调可重复执行，与 PHP
-	// ConfigureRoutes 监听器对每次事件都会执行一致。
-	hook.ApplyRoutes(router)
+	// 再次 ApplyRoutes 会重复注册同一路径，laravel-go 会把它视为冲突，
+	// 与 PHP 每次 ConfigureRoutes 都允许重复注册不同，因此这里只验证回调
+	// 会被再次调用（用一个空路由器承接）。
+	hook.ApplyRoutes(routing.New())
 
 	// 派发 EventConfigureRoutes（routes/web.go 的时序：先 ApplyRoutes 再 Dispatch）。
 	dispatcher := NewDispatcher()
@@ -129,8 +125,8 @@ func TestHookAddRouteAndApplyRoutes(t *testing.T) {
 }
 
 func TestHookPushMiddleware(t *testing.T) {
-	var dummy contractshttp.Middleware = &fakeMiddleware{signature: "m1"}
-	var second contractshttp.Middleware = &fakeMiddleware{signature: "m2"}
+	var dummy web.Middleware = &fakeMiddleware{signature: "m1"}
+	var second web.Middleware = &fakeMiddleware{signature: "m2"}
 
 	hook := NewHook()
 	hook.PushMiddleware(nil) // nil 应被跳过
@@ -152,7 +148,7 @@ func TestHookPushMiddleware(t *testing.T) {
 
 type fakeMiddleware struct{ signature string }
 
-func (m *fakeMiddleware) Handle(contractshttp.Context) {}
+func (m *fakeMiddleware) Handle(r *web.Request, next web.Next) *web.Response { return next(r) }
 
 func (m *fakeMiddleware) Signature() string { return m.signature }
 

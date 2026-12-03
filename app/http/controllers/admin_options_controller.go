@@ -5,7 +5,9 @@ import (
 	nethttp "net/http"
 	"strings"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/app/facades"
 	localeMiddleware "neoskin/app/http/middleware"
@@ -65,7 +67,7 @@ var adminOptionGroups = map[string][]string{
 }
 
 // OptionsGroup 处理 GET|PUT /api/admin/options/{group}（共享前端 P4）。
-func (r *AdminOptionsController) OptionsGroup(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminOptionsController) OptionsGroup(ctx httpctx.Context) *web.Response {
 	group := ctx.Request().Route("group")
 	keys, ok := adminOptionGroups[group]
 	if !ok {
@@ -99,7 +101,7 @@ func (r *AdminOptionsController) OptionsGroup(ctx goravelhttp.Context) goravelht
 	}
 
 	locale := localeMiddleware.LocaleOf(ctx)
-	values := make(goravelhttp.Json, len(keys)+2)
+	values := make(httpctx.Json, len(keys)+2)
 	for _, key := range keys {
 		if group == "options" &&
 			(key == "site_name" || key == "site_description" || key == "content_policy") {
@@ -122,7 +124,7 @@ func (r *AdminOptionsController) OptionsGroup(ctx goravelhttp.Context) goravelht
 }
 
 // Options 处理 GET|POST /admin/options。
-func (r *AdminOptionsController) Options(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminOptionsController) Options(ctx httpctx.Context) *web.Response {
 	return r.handle(ctx, []string{
 		"site_name", "site_description", "site_url", "register_with_player_name",
 		"require_verification", "regs_per_ip", "max_upload_file_size", "max_texture_width",
@@ -136,7 +138,7 @@ func (r *AdminOptionsController) Options(ctx goravelhttp.Context) goravelhttp.Re
 }
 
 // OptionsPage 处理 GET /admin/options（POST 仍由 Options 保存）。
-func (r *AdminOptionsController) OptionsPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminOptionsController) OptionsPage(ctx httpctx.Context) *web.Response {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -177,7 +179,7 @@ func (r *AdminOptionsController) OptionsPage(ctx goravelhttp.Context) goravelhtt
 }
 
 // Customize 处理 GET|POST /admin/customize。
-func (r *AdminOptionsController) Customize(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminOptionsController) Customize(ctx httpctx.Context) *web.Response {
 	return r.handle(ctx, []string{
 		"home_pic_url", "favicon_url", "transparent_navbar", "hide_intro", "fixed_bg",
 		"copyright_prefer", "copyright_text", "custom_css", "custom_js",
@@ -186,7 +188,7 @@ func (r *AdminOptionsController) Customize(ctx goravelhttp.Context) goravelhttp.
 }
 
 // CustomizePage 处理 GET /admin/customize（POST 仍由 Customize 保存）。
-func (r *AdminOptionsController) CustomizePage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminOptionsController) CustomizePage(ctx httpctx.Context) *web.Response {
 	if ctx.Request().Method() == nethttp.MethodPost {
 		return r.Customize(ctx)
 	}
@@ -221,7 +223,7 @@ func (r *AdminOptionsController) CustomizePage(ctx goravelhttp.Context) goravelh
 }
 
 // Score 处理 GET|POST /admin/score。
-func (r *AdminOptionsController) Score(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminOptionsController) Score(ctx httpctx.Context) *web.Response {
 	return r.handle(ctx, []string{
 		"score_per_storage", "private_score_per_storage", "score_per_closet_item",
 		"return_score", "score_per_player", "user_initial_score",
@@ -232,7 +234,7 @@ func (r *AdminOptionsController) Score(ctx goravelhttp.Context) goravelhttp.Resp
 }
 
 // ScorePage 处理 GET /admin/score（POST 仍由 Score 保存）。
-func (r *AdminOptionsController) ScorePage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminOptionsController) ScorePage(ctx httpctx.Context) *web.Response {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -274,7 +276,7 @@ func (r *AdminOptionsController) ScorePage(ctx goravelhttp.Context) goravelhttp.
 }
 
 // Resource 处理 GET|POST /admin/resource。
-func (r *AdminOptionsController) Resource(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminOptionsController) Resource(ctx httpctx.Context) *web.Response {
 	return r.handle(ctx, []string{
 		"force_ssl", "auto_detect_asset_url",
 		"cdn_address", "cache_expire_time", "enable_avatar_cache", "enable_preview_cache",
@@ -283,7 +285,7 @@ func (r *AdminOptionsController) Resource(ctx goravelhttp.Context) goravelhttp.R
 }
 
 // ResourcePage 处理 GET /admin/resource（POST 仍由 Resource 保存）。
-func (r *AdminOptionsController) ResourcePage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminOptionsController) ResourcePage(ctx httpctx.Context) *web.Response {
 	if ctx.Request().Method() == nethttp.MethodPost {
 		return r.Resource(ctx)
 	}
@@ -307,7 +309,7 @@ func (r *AdminOptionsController) ResourcePage(ctx goravelhttp.Context) goravelht
 	return renderAdminPage(ctx, "admin_resource", data, translator)
 }
 
-func (r *AdminOptionsController) handle(ctx goravelhttp.Context, keys []string) goravelhttp.Response {
+func (r *AdminOptionsController) handle(ctx httpctx.Context, keys []string) *web.Response {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -315,7 +317,7 @@ func (r *AdminOptionsController) handle(ctx goravelhttp.Context, keys []string) 
 	options := service.NewOption(conn, dialect)
 
 	if ctx.Request().Method() != nethttp.MethodPost && ctx.Request().Method() != nethttp.MethodPut {
-		values := make(goravelhttp.Json, len(keys))
+		values := make(httpctx.Json, len(keys))
 		for _, key := range keys {
 			values[key] = options.Get(key)
 		}
@@ -357,7 +359,7 @@ func (r *AdminOptionsController) handle(ctx goravelhttp.Context, keys []string) 
 		}
 	}
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "options.option-saved"),
 	})
 }

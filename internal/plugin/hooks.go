@@ -5,8 +5,8 @@ import (
 	"sort"
 	"sync"
 
-	contractshttp "github.com/goravel/framework/contracts/http"
-	goravelroute "github.com/goravel/framework/contracts/route"
+	"go.laravel.com/routing"
+	"go.laravel.com/web"
 
 	"neoskin/internal/db"
 	"neoskin/internal/php"
@@ -103,9 +103,9 @@ type Hook struct {
 	badges   []Badge
 	sequence int
 	// routeHooks 对应 Hook::addRoute（监听 ConfigureRoutes）注册的回调。
-	routeHooks []func(r goravelroute.Router)
+	routeHooks []func(r *routing.Router)
 	// pushedMiddlewares 对应 Hook::pushMiddleware 追加的全局中间件。
-	pushedMiddlewares []contractshttp.Middleware
+	pushedMiddlewares []web.Middleware
 }
 
 func NewHook() *Hook {
@@ -200,9 +200,9 @@ func (h *Hook) UserBadges() []Badge {
 }
 
 // AddRoute 对应 Hook::addRoute：注册回调监听 ConfigureRoutes 事件，回调在
-// 核心路由注册完成后收到全局路由器（goravel contracts/route.Router），
+// 核心路由注册完成后收到全局路由器（*routing.Router），
 // 可用 Register/Router 原生 API 注册新路由（与 PHP 对 $event->router 的操作一致）。
-func (h *Hook) AddRoute(fn func(r goravelroute.Router)) {
+func (h *Hook) AddRoute(fn func(r *routing.Router)) {
 	if fn == nil {
 		return
 	}
@@ -214,9 +214,9 @@ func (h *Hook) AddRoute(fn func(r goravelroute.Router)) {
 // ApplyRoutes 在核心路由注册完成后执行 AddRoute 收集的全部回调
 // （与 PHP RouteServiceProvider::map 末尾 event(new ConfigureRoutes) 的
 // 时序一致：先注册回调再统一执行）。之后由调用方派发 EventConfigureRoutes。
-func (h *Hook) ApplyRoutes(router goravelroute.Router) {
+func (h *Hook) ApplyRoutes(router *routing.Router) {
 	h.mu.Lock()
-	hooks := append([]func(r goravelroute.Router){}, h.routeHooks...)
+	hooks := append([]func(r *routing.Router){}, h.routeHooks...)
 	h.mu.Unlock()
 	for _, fn := range hooks {
 		fn(router)
@@ -226,7 +226,7 @@ func (h *Hook) ApplyRoutes(router goravelroute.Router) {
 // PushMiddleware 对应 Hook::pushMiddleware：向运行期全局中间件链追加条目。
 // 偏差：Go 侧中间件链在路由注册时一次性建立，因此 push 需在 routes.Web()
 // 注册之前完成（PHP 的运行期 push 同样只对后续请求生效）。
-func (h *Hook) PushMiddleware(middleware contractshttp.Middleware) {
+func (h *Hook) PushMiddleware(middleware web.Middleware) {
 	if middleware == nil {
 		return
 	}
@@ -237,10 +237,10 @@ func (h *Hook) PushMiddleware(middleware contractshttp.Middleware) {
 
 // PushedMiddlewares 返回已 push 的全局中间件（由路由注册方挂入链尾，对应
 // Laravel Kernel::pushMiddleware 追加到全局栈末尾的顺序）。
-func (h *Hook) PushedMiddlewares() []contractshttp.Middleware {
+func (h *Hook) PushedMiddlewares() []web.Middleware {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return append([]contractshttp.Middleware{}, h.pushedMiddlewares...)
+	return append([]web.Middleware{}, h.pushedMiddlewares...)
 }
 
 // SendNotification 等价 PHP Hook::sendNotification：$users 经

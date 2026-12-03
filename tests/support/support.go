@@ -55,8 +55,8 @@ func Start(t *testing.T) *Server {
 		"NEOSKIN_STORAGE_ROOT=" + storage,
 	}
 
-	// 建表（artisan neoskin:install 幂等）。
-	install := exec.Command(binary, "artisan", "neoskin:install")
+	// 建表（neoskin:install 幂等）。
+	install := exec.Command(binary, "neoskin:install")
 	install.Dir = root
 	install.Env = append(os.Environ(), env...)
 	if output, err := install.CombinedOutput(); err != nil {

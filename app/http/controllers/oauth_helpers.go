@@ -6,14 +6,16 @@ import (
 	"strings"
 	"time"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/internal/oauth"
 	"neoskin/internal/repo"
 )
 
-func clientJSON(client repo.OAuthClient) goravelhttp.Json {
-	return goravelhttp.Json{
+func clientJSON(client repo.OAuthClient) httpctx.Json {
+	return httpctx.Json{
 		"id": client.ID, "user_id": client.UserID, "name": client.Name,
 		"provider": client.Provider, "redirect": client.Redirect,
 		"personal_access_client": client.PersonalAccessClient,
@@ -23,8 +25,8 @@ func clientJSON(client repo.OAuthClient) goravelhttp.Json {
 	}
 }
 
-func tokenResponse(ctx goravelhttp.Context, issued *oauth.Issued) goravelhttp.Response {
-	body := goravelhttp.Json{
+func tokenResponse(ctx httpctx.Context, issued *oauth.Issued) *web.Response {
+	body := httpctx.Json{
 		"token_type": "Bearer", "expires_in": issued.ExpiresIn,
 		"access_token": issued.AccessToken,
 	}

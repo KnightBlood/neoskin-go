@@ -5,7 +5,9 @@ import (
 	nethttp "net/http"
 	"strings"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/internal/repo"
 )
@@ -26,7 +28,7 @@ type languageLineJSON struct {
 }
 
 // List 处理 GET /admin/i18n/list。
-func (r *TranslationsController) List(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *TranslationsController) List(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -56,7 +58,7 @@ func (r *TranslationsController) List(ctx goravelhttp.Context) goravelhttp.Respo
 }
 
 // Create 处理 POST /admin/i18n（成功后 302 到 /admin/i18n）。
-func (r *TranslationsController) Create(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *TranslationsController) Create(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -84,7 +86,7 @@ func (r *TranslationsController) Create(ctx goravelhttp.Context) goravelhttp.Res
 	}
 	// 共享前端以 JSON 调用时不再 302（浏览器会跟随跳转并访问旧页面）。
 	if strings.Contains(strings.ToLower(ctx.Request().Header("Accept")), "application/json") {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 0, "message": t(ctx, "admin.i18n.added"),
 		})
 	}
@@ -93,7 +95,7 @@ func (r *TranslationsController) Create(ctx goravelhttp.Context) goravelhttp.Res
 }
 
 // Update 处理 PUT /admin/i18n/{line}。
-func (r *TranslationsController) Update(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *TranslationsController) Update(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -115,11 +117,11 @@ func (r *TranslationsController) Update(ctx goravelhttp.Context) goravelhttp.Res
 	if err := lines.UpdateText(id, locale, text); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{"code": 0, "message": t(ctx, "admin.i18n.updated")})
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 0, "message": t(ctx, "admin.i18n.updated")})
 }
 
 // Delete 处理 DELETE /admin/i18n/{line}。
-func (r *TranslationsController) Delete(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *TranslationsController) Delete(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -132,7 +134,7 @@ func (r *TranslationsController) Delete(ctx goravelhttp.Context) goravelhttp.Res
 	if err := lines.Delete(id); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{"code": 0, "message": t(ctx, "admin.i18n.deleted")})
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 0, "message": t(ctx, "admin.i18n.deleted")})
 }
 
 func parseTranslations(raw string) map[string]any {

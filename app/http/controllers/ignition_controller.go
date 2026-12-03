@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/app/facades"
 )
@@ -30,17 +32,17 @@ func ignitionEnabled() bool {
 }
 
 // HealthCheck 处理 GET /_ignition/health-check。
-func (r *IgnitionController) HealthCheck(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *IgnitionController) HealthCheck(ctx httpctx.Context) *web.Response {
 	if !ignitionEnabled() {
 		return ctx.Response().String(http.StatusForbidden, "Forbidden")
 	}
-	return ctx.Response().Json(http.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(http.StatusOK, httpctx.Json{
 		"can_execute_commands": false,
 	})
 }
 
 // ExecuteSolution 处理 POST /_ignition/execute-solution。
-func (r *IgnitionController) ExecuteSolution(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *IgnitionController) ExecuteSolution(ctx httpctx.Context) *web.Response {
 	if !ignitionEnabled() {
 		return ctx.Response().String(http.StatusForbidden, "Forbidden")
 	}
@@ -49,13 +51,13 @@ func (r *IgnitionController) ExecuteSolution(ctx goravelhttp.Context) goravelhtt
 			"solution": {vRequired(ctx, "solution")},
 		})
 	}
-	return ctx.Response().Json(http.StatusNotFound, goravelhttp.Json{
+	return ctx.Response().Json(http.StatusNotFound, httpctx.Json{
 		"message": "Solution could not be found",
 	})
 }
 
 // UpdateConfig 处理 POST /_ignition/update-config。
-func (r *IgnitionController) UpdateConfig(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *IgnitionController) UpdateConfig(ctx httpctx.Context) *web.Response {
 	if !ignitionEnabled() {
 		return ctx.Response().String(http.StatusForbidden, "Forbidden")
 	}

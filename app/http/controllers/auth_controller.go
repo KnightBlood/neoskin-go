@@ -6,7 +6,9 @@ import (
 	"regexp"
 	"strings"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/internal/auth"
 	"neoskin/internal/captcha"
@@ -25,7 +27,7 @@ func NewAuthController() *AuthController {
 }
 
 // LoginPage 渲染登录页（auth.login）。
-func (r *AuthController) LoginPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AuthController) LoginPage(ctx httpctx.Context) *web.Response {
 	if user, _, _, err := currentUser(ctx); err == nil && user != nil {
 		return ctx.Response().Redirect(nethttp.StatusFound, "/user")
 	}
@@ -39,7 +41,7 @@ func (r *AuthController) LoginPage(ctx goravelhttp.Context) goravelhttp.Response
 }
 
 // Login 处理 POST /auth/login（JSON / form / query）。
-func (r *AuthController) Login(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AuthController) Login(ctx httpctx.Context) *web.Response {
 	identification := strings.TrimSpace(ctx.Request().Input("identification"))
 	password := ctx.Request().Input("password")
 
@@ -80,9 +82,9 @@ func (r *AuthController) Login(ctx goravelhttp.Context) goravelhttp.Response {
 		err = findErr
 		if player != nil {
 			if player.Permission == model.PermissionBanned {
-				return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+				return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 					"code": 1, "message": t(ctx, "auth.check.banned"),
-					"data": goravelhttp.Json{"login_fails": loginFails},
+					"data": httpctx.Json{"login_fails": loginFails},
 				})
 			}
 			user, err = users.FindByID(player.UID)
@@ -94,24 +96,25 @@ func (r *AuthController) Login(ctx goravelhttp.Context) goravelhttp.Response {
 
 	if user == nil {
 		// PHP：账号不存在返回 code 2 + auth.validation.user，且不计入失败次数。
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 2, "message": t(ctx, "auth.validation.user"),
 		})
 	}
 	if !php.VerifyPassword(user.Password, password) {
 		fails := captcha.LoginFails().Increment(ctx.Request().Ip())
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "auth.validation.password"),
-			"data": goravelhttp.Json{"login_fails": fails},
+			"data": httpctx.Json{"login_fails": fails},
 		})
 	}
 	if user.Permission == model.PermissionBanned {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "auth.check.banned"),
 		})
 	}
 
-	if err := auth.Login(ctx, users, user.UID, truthy(ctx.Request().Input("keep"))); err != nil {
+	cookies, err := auth.Login(ctx.Raw(), users, user.UID, truthy(ctx.Request().Input("keep")))
+	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	// PHP：登录成功后清空失败计数（Session::forget + Cache::forget）。
@@ -119,26 +122,27 @@ func (r *AuthController) Login(ctx goravelhttp.Context) goravelhttp.Response {
 	plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventUserLoggedIn, Payload: user.UID})
 	plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventUserAuthenticated, Payload: user.UID})
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return auth.AttachCookies(ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "auth.login.success"),
-		"data": goravelhttp.Json{"uid": user.UID, "redirectTo": "/user"},
-	})
+		"data": httpctx.Json{"uid": user.UID, "redirectTo": "/user"},
+	}), cookies)
 }
 
 // Logout 处理 POST /auth/logout。
-func (r *AuthController) Logout(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AuthController) Logout(ctx httpctx.Context) *web.Response {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	users := repo.NewUserRepository(conn, dialect)
-	if err := auth.Logout(ctx, users); err != nil {
+	cookies, err := auth.Logout(ctx.Raw(), users)
+	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return auth.AttachCookies(ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "auth.logout.success"),
-	})
+	}), cookies)
 }
 
 type userJSON struct {
@@ -158,18 +162,19 @@ type userJSON struct {
 }
 
 // User 处理 GET /api/user。
-func (r *AuthController) User(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AuthController) User(ctx httpctx.Context) *web.Response {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	users := repo.NewUserRepository(conn, dialect)
-	user, err := auth.CurrentUser(ctx, users)
+	user, req, err := auth.CurrentUser(ctx.Raw(), users)
+	ctx.Request().SetRaw(req)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -178,7 +183,7 @@ func (r *AuthController) User(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // Captcha 生成验证码图片并写入 session（PHP 源为 JPEG）。
-func (r *AuthController) Captcha(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AuthController) Captcha(ctx httpctx.Context) *web.Response {
 	phrase, image, err := captcha.Generate()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -193,7 +198,7 @@ func (r *AuthController) Captcha(ctx goravelhttp.Context) goravelhttp.Response {
 
 // RegisterPage 最小注册页（CSRF meta + 验证码）。
 // RegisterPage 渲染注册页（auth.register）。
-func (r *AuthController) RegisterPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AuthController) RegisterPage(ctx httpctx.Context) *web.Response {
 	if user, _, _, err := currentUser(ctx); err == nil && user != nil {
 		return ctx.Response().Redirect(nethttp.StatusFound, "/user")
 	}
@@ -206,7 +211,7 @@ func (r *AuthController) RegisterPage(ctx goravelhttp.Context) goravelhttp.Respo
 }
 
 // Register 处理 POST /auth/register。
-func (r *AuthController) Register(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AuthController) Register(ctx httpctx.Context) *web.Response {
 	email := strings.TrimSpace(ctx.Request().Input("email"))
 	password := ctx.Request().Input("password")
 	captchaInput := strings.TrimSpace(ctx.Request().Input("captcha"))
@@ -260,7 +265,7 @@ func (r *AuthController) Register(ctx goravelhttp.Context) goravelhttp.Response 
 	}
 	if withPlayer {
 		if existing, _ := players.FindDetailByName(playerName); existing != nil {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "user.player.add.repeated"),
 			})
 		}
@@ -268,7 +273,7 @@ func (r *AuthController) Register(ctx goravelhttp.Context) goravelhttp.Response 
 
 	regsPerIP := options.Int("regs_per_ip", 3)
 	if count, _ := users.CountByIP(ctx.Request().Ip()); count >= regsPerIP {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "auth.register.max", "regs", fmt.Sprint(regsPerIP)),
 		})
 	}
@@ -294,14 +299,15 @@ func (r *AuthController) Register(ctx goravelhttp.Context) goravelhttp.Response 
 		}
 	}
 
-	if err := auth.Login(ctx, users, uid, false); err != nil {
+	cookies, err := auth.Login(ctx.Raw(), users, uid, false)
+	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventUserRegistered, Payload: uid})
 	plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventUserLoggedIn, Payload: uid})
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return auth.AttachCookies(ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "auth.register.success"),
-		"data": goravelhttp.Json{"uid": uid},
-	})
+		"data": httpctx.Json{"uid": uid},
+	}), cookies)
 }

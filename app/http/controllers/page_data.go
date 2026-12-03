@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
 
 	"neoskin/app/facades"
 	"neoskin/internal/plugin"
@@ -34,7 +34,7 @@ func pluginMenuItems(category string) []view.MenuItem {
 }
 
 // buildBaseData 组装页面公共 head/foot 数据。
-func buildBaseData(ctx goravelhttp.Context, options *service.Option, locale, siteName string) view.BaseData {
+func buildBaseData(ctx httpctx.Context, options *service.Option, locale, siteName string) view.BaseData {
 	cdnBase := options.Get("cdn_address")
 	blessing, _ := json.Marshal(map[string]any{
 		"version":   facades.Config().GetString("app.version", "6.0.11_patch"),

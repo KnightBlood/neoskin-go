@@ -4,7 +4,9 @@ import (
 	"fmt"
 	nethttp "net/http"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/internal/repo"
 	"neoskin/internal/service"
@@ -35,13 +37,13 @@ type closetTextureJSON struct {
 }
 
 // List 处理 GET /api/closet、/user/closet/list、/user/closet。
-func (r *ClosetController) List(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *ClosetController) List(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -93,7 +95,7 @@ func (r *ClosetController) List(ctx goravelhttp.Context) goravelhttp.Response {
 		to = offset + len(rows)
 	}
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"current_page":   page,
 		"data":           rows,
 		"first_page_url": pageURL(path, 1),
@@ -111,13 +113,13 @@ func (r *ClosetController) List(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // IDs 处理 GET /user/closet/ids。
-func (r *ClosetController) IDs(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *ClosetController) IDs(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -134,13 +136,13 @@ func (r *ClosetController) IDs(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // Add 处理 POST /api/closet、POST /user/closet。
-func (r *ClosetController) Add(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *ClosetController) Add(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -165,7 +167,7 @@ func (r *ClosetController) Add(ctx goravelhttp.Context) goravelhttp.Response {
 
 	cost := options.Int("score_per_closet_item", 0)
 	if user.Score < cost {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.closet.add.lack-score"),
 		})
 	}
@@ -175,17 +177,17 @@ func (r *ClosetController) Add(ctx goravelhttp.Context) goravelhttp.Response {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if texture == nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.closet.add.not-found"),
 		})
 	}
 	if !texture.Public && texture.Uploader != user.UID && !user.IsAdmin() {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "skinlib.show.private"),
 		})
 	}
 	if exists, _ := closet.InCloset(user.UID, tid); exists {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.closet.add.repeated"),
 		})
 	}
@@ -202,19 +204,19 @@ func (r *ClosetController) Add(ctx goravelhttp.Context) goravelhttp.Response {
 		}
 	}
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "user.closet.add.success", "name", name),
 	})
 }
 
 // Rename 处理 PUT /api/closet/{tid}、/user/closet/{tid}。
-func (r *ClosetController) Rename(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *ClosetController) Rename(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -233,7 +235,7 @@ func (r *ClosetController) Rename(ctx goravelhttp.Context) goravelhttp.Response 
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if item == nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.closet.remove.non-existent"),
 		})
 	}
@@ -241,19 +243,19 @@ func (r *ClosetController) Rename(ctx goravelhttp.Context) goravelhttp.Response 
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "user.closet.rename.success", "name", name),
 	})
 }
 
 // Remove 处理 DELETE /api/closet/{tid}、/user/closet/{tid}。
-func (r *ClosetController) Remove(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *ClosetController) Remove(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -269,7 +271,7 @@ func (r *ClosetController) Remove(ctx goravelhttp.Context) goravelhttp.Response 
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if item == nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.closet.remove.non-existent"),
 		})
 	}
@@ -288,7 +290,7 @@ func (r *ClosetController) Remove(ctx goravelhttp.Context) goravelhttp.Response 
 		}
 	}
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "user.closet.remove.success"),
 	})
 }
@@ -311,16 +313,16 @@ func prevPageURL(path string, page int) any {
 	return nil
 }
 
-func paginationLinks(path string, page, last int) []goravelhttp.Json {
-	links := make([]goravelhttp.Json, 0, last+2)
-	links = append(links, goravelhttp.Json{"url": prevPageURL(path, page),
+func paginationLinks(path string, page, last int) []httpctx.Json {
+	links := make([]httpctx.Json, 0, last+2)
+	links = append(links, httpctx.Json{"url": prevPageURL(path, page),
 		"label": "&laquo; Previous", "active": false})
 	for i := 1; i <= last; i++ {
-		links = append(links, goravelhttp.Json{
+		links = append(links, httpctx.Json{
 			"url": pageURL(path, i), "label": fmt.Sprint(i), "active": i == page,
 		})
 	}
-	links = append(links, goravelhttp.Json{"url": nextPageURL(path, page, last),
+	links = append(links, httpctx.Json{"url": nextPageURL(path, page, last),
 		"label": "Next &raquo;", "active": false})
 	return links
 }

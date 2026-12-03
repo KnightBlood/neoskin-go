@@ -7,7 +7,9 @@ import (
 	"regexp"
 	"strings"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/internal/php"
 	"neoskin/internal/repo"
@@ -20,13 +22,13 @@ func NewNotificationController() *NotificationController {
 }
 
 // Inbox 处理 GET /user/inbox、/api/user/inbox。
-func (r *NotificationController) Inbox(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *NotificationController) Inbox(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -48,12 +50,12 @@ func (r *NotificationController) Inbox(ctx goravelhttp.Context) goravelhttp.Resp
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	data := make([]goravelhttp.Json, 0, len(rows))
+	data := make([]httpctx.Json, 0, len(rows))
 	for _, row := range rows {
 		title, _ := row.Data["title"].(string)
 		content, _ := row.Data["content"].(string)
 		format, _ := row.Data["format"].(string)
-		data = append(data, goravelhttp.Json{
+		data = append(data, httpctx.Json{
 			"id": row.ID, "title": title, "preview": previewText(content, 120),
 			"format": format, "read_at": nullIfEmpty(row.ReadAt),
 			"created_at": row.CreatedAt, "communication_id": jsonInt(row.Data["communication_id"]),
@@ -65,13 +67,13 @@ func (r *NotificationController) Inbox(ctx goravelhttp.Context) goravelhttp.Resp
 }
 
 // Message 处理 GET /user/inbox/{id}、/api/user/inbox/{id}：返回详情并标记已读。
-func (r *NotificationController) Message(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *NotificationController) Message(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -91,9 +93,9 @@ func (r *NotificationController) Message(ctx goravelhttp.Context) goravelhttp.Re
 	title, _ := row.Data["title"].(string)
 	content, _ := row.Data["content"].(string)
 	format, _ := row.Data["format"].(string)
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": "",
-		"data": goravelhttp.Json{
+		"data": httpctx.Json{
 			"id": row.ID, "title": title, "content": content, "format": format,
 			"read_at": nullIfEmpty(row.ReadAt), "created_at": row.CreatedAt,
 			"communication_id": jsonInt(row.Data["communication_id"]),
@@ -102,13 +104,13 @@ func (r *NotificationController) Message(ctx goravelhttp.Context) goravelhttp.Re
 }
 
 // Read 处理 POST /user/notifications/{id}、/api/user/notifications/{id}。
-func (r *NotificationController) Read(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *NotificationController) Read(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -122,7 +124,7 @@ func (r *NotificationController) Read(ctx goravelhttp.Context) goravelhttp.Respo
 		return ctx.Response().String(nethttp.StatusNotFound, "Not Found")
 	}
 	_ = notifications.MarkRead(user.UID, id)
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"title": row.Data["title"], "content": row.Data["content"], "time": row.CreatedAt,
 	})
 }
@@ -135,13 +137,13 @@ func nullIfEmpty(value string) any {
 }
 
 // Unread 处理 GET /api/user/notifications（PHP 返回未读列表）。
-func (r *NotificationController) Unread(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *NotificationController) Unread(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -150,18 +152,18 @@ func (r *NotificationController) Unread(ctx goravelhttp.Context) goravelhttp.Res
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	data := make([]goravelhttp.Json, 0, len(rows))
+	data := make([]httpctx.Json, 0, len(rows))
 	for _, row := range rows {
 		if row.ReadAt != "" {
 			continue
 		}
-		data = append(data, goravelhttp.Json{"id": row.ID, "title": row.Data["title"]})
+		data = append(data, httpctx.Json{"id": row.ID, "title": row.Data["title"]})
 	}
 	return ctx.Response().Json(nethttp.StatusOK, data)
 }
 
 // Send 处理 POST /admin/notifications/send、/api/admin/notifications。
-func (r *NotificationController) Send(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *NotificationController) Send(ctx httpctx.Context) *web.Response {
 	admin, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
