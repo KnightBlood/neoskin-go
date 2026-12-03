@@ -3,7 +3,9 @@ package controllers
 import (
 	nethttp "net/http"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/app/facades"
 	"neoskin/internal/service"
@@ -17,7 +19,7 @@ func NewApiController() *ApiController {
 }
 
 // Root 处理 ANY /api。
-func (r *ApiController) Root(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *ApiController) Root(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -39,7 +41,7 @@ func (r *ApiController) Root(ctx goravelhttp.Context) goravelhttp.Response {
 		index = 0
 	}
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"blessing_skin": facades.Config().GetString("app.version", "6.0.11_patch"),
 		"spec":          0,
 		"copyright":     copyrights[index],

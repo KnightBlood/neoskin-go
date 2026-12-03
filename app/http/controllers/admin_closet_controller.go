@@ -3,7 +3,9 @@ package controllers
 import (
 	nethttp "net/http"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/internal/model"
 	"neoskin/internal/repo"
@@ -17,8 +19,8 @@ func NewAdminClosetController() *AdminClosetController {
 	return &AdminClosetController{}
 }
 
-func (r *AdminClosetController) target(ctx goravelhttp.Context) (*model.User,
-	*repo.UserRepository, goravelhttp.Response) {
+func (r *AdminClosetController) target(ctx httpctx.Context) (*model.User,
+	*repo.UserRepository, *web.Response) {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return nil, nil, resp
@@ -35,7 +37,7 @@ func (r *AdminClosetController) target(ctx goravelhttp.Context) (*model.User,
 }
 
 // List 处理 GET /admin/closet/{user}。
-func (r *AdminClosetController) List(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminClosetController) List(ctx httpctx.Context) *web.Response {
 	target, users, resp := r.target(ctx)
 	if resp != nil {
 		return resp
@@ -44,7 +46,7 @@ func (r *AdminClosetController) List(ctx goravelhttp.Context) goravelhttp.Respon
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	rows := make([]goravelhttp.Json, 0, len(items))
+	rows := make([]httpctx.Json, 0, len(items))
 	for _, item := range items {
 		rows = append(rows, closetItemJSON(item))
 	}
@@ -52,7 +54,7 @@ func (r *AdminClosetController) List(ctx goravelhttp.Context) goravelhttp.Respon
 }
 
 // Add 处理 POST /admin/closet/{user}。
-func (r *AdminClosetController) Add(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminClosetController) Add(ctx httpctx.Context) *web.Response {
 	target, users, resp := r.target(ctx)
 	if resp != nil {
 		return resp
@@ -64,23 +66,23 @@ func (r *AdminClosetController) Add(ctx goravelhttp.Context) goravelhttp.Respons
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if texture == nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.closet.add.not-found"),
 		})
 	}
 
 	closet := repo.NewClosetRepository(users.DB, users.Dialect)
 	if exists, _ := closet.InCloset(target.UID, tid); exists {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.closet.add.repeated"),
 		})
 	}
 	if err := closet.Add(target.UID, tid, texture.Name); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": "",
-		"data": goravelhttp.Json{
+		"data": httpctx.Json{
 			"user":    userToJSON(target),
 			"texture": textureToJSON(*texture),
 		},
@@ -88,7 +90,7 @@ func (r *AdminClosetController) Add(ctx goravelhttp.Context) goravelhttp.Respons
 }
 
 // Remove 处理 DELETE /admin/closet/{user}。
-func (r *AdminClosetController) Remove(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminClosetController) Remove(ctx httpctx.Context) *web.Response {
 	target, users, resp := r.target(ctx)
 	if resp != nil {
 		return resp
@@ -100,25 +102,25 @@ func (r *AdminClosetController) Remove(ctx goravelhttp.Context) goravelhttp.Resp
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if item == nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.closet.remove.non-existent"),
 		})
 	}
 	if err := closet.Remove(target.UID, tid); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": "",
-		"data": goravelhttp.Json{
+		"data": httpctx.Json{
 			"user":    userToJSON(target),
 			"texture": textureToJSON(item.Texture),
 		},
 	})
 }
 
-func closetItemJSON(item repo.Item) goravelhttp.Json {
+func closetItemJSON(item repo.Item) httpctx.Json {
 	texture := textureToJSON(item.Texture)
-	texture["pivot"] = goravelhttp.Json{
+	texture["pivot"] = httpctx.Json{
 		"user_uid":    item.UserUID,
 		"texture_tid": item.TextureTID,
 		"item_name":   item.ItemName,
@@ -126,8 +128,8 @@ func closetItemJSON(item repo.Item) goravelhttp.Json {
 	return texture
 }
 
-func textureToJSON(texture model.Texture) goravelhttp.Json {
-	return goravelhttp.Json{
+func textureToJSON(texture model.Texture) httpctx.Json {
+	return httpctx.Json{
 		"tid": texture.Tid, "name": texture.Name, "type": texture.Type,
 		"hash": texture.Hash, "size": texture.Size, "uploader": texture.Uploader,
 		"public": texture.Public, "upload_at": texture.UploadAt,

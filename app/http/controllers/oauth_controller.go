@@ -10,7 +10,9 @@ import (
 	"strings"
 	"time"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/app/facades"
 	"neoskin/internal/auth"
@@ -28,7 +30,7 @@ func NewOAuthController() *OAuthController {
 	return &OAuthController{}
 }
 
-func (r *OAuthController) repository() (*repo.OAuthRepository, *oauth.Keys, goravelhttp.Response) {
+func (r *OAuthController) repository() (*repo.OAuthRepository, *oauth.Keys, *web.Response) {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return nil, nil, nil
@@ -41,7 +43,7 @@ func (r *OAuthController) repository() (*repo.OAuthRepository, *oauth.Keys, gora
 }
 
 // Scopes 处理 GET /oauth/scopes。
-func (r *OAuthController) Scopes(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *OAuthController) Scopes(ctx httpctx.Context) *web.Response {
 	repository, _, _ := r.repository()
 	scopes := map[string]string{}
 	for name, description := range oauth.DefaultScopes {
@@ -50,15 +52,15 @@ func (r *OAuthController) Scopes(ctx goravelhttp.Context) goravelhttp.Response {
 	for name, description := range repository.Scopes() {
 		scopes[name] = description
 	}
-	data := make([]goravelhttp.Json, 0, len(scopes))
+	data := make([]httpctx.Json, 0, len(scopes))
 	for name, description := range scopes {
-		data = append(data, goravelhttp.Json{"id": name, "description": description})
+		data = append(data, httpctx.Json{"id": name, "description": description})
 	}
 	return ctx.Response().Json(nethttp.StatusOK, data)
 }
 
 // Clients 处理 GET /oauth/clients。
-func (r *OAuthController) Clients(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *OAuthController) Clients(ctx httpctx.Context) *web.Response {
 	user, repository, resp := r.userAndRepo(ctx)
 	if resp != nil {
 		return resp
@@ -67,7 +69,7 @@ func (r *OAuthController) Clients(ctx goravelhttp.Context) goravelhttp.Response 
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	data := make([]goravelhttp.Json, 0, len(clients))
+	data := make([]httpctx.Json, 0, len(clients))
 	for _, client := range clients {
 		data = append(data, clientJSON(client))
 	}
@@ -75,7 +77,7 @@ func (r *OAuthController) Clients(ctx goravelhttp.Context) goravelhttp.Response 
 }
 
 // StoreClient 处理 POST /oauth/clients。
-func (r *OAuthController) StoreClient(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *OAuthController) StoreClient(ctx httpctx.Context) *web.Response {
 	user, repository, resp := r.userAndRepo(ctx)
 	if resp != nil {
 		return resp
@@ -108,7 +110,7 @@ func (r *OAuthController) StoreClient(ctx goravelhttp.Context) goravelhttp.Respo
 }
 
 // UpdateClient 处理 PUT /oauth/clients/{client_id}。
-func (r *OAuthController) UpdateClient(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *OAuthController) UpdateClient(ctx httpctx.Context) *web.Response {
 	user, repository, resp := r.userAndRepo(ctx)
 	if resp != nil {
 		return resp
@@ -131,7 +133,7 @@ func (r *OAuthController) UpdateClient(ctx goravelhttp.Context) goravelhttp.Resp
 }
 
 // DeleteClient 处理 DELETE /oauth/clients/{client_id}。
-func (r *OAuthController) DeleteClient(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *OAuthController) DeleteClient(ctx httpctx.Context) *web.Response {
 	user, repository, resp := r.userAndRepo(ctx)
 	if resp != nil {
 		return resp
@@ -151,7 +153,7 @@ func (r *OAuthController) DeleteClient(ctx goravelhttp.Context) goravelhttp.Resp
 }
 
 // Authorize 处理 GET /oauth/authorize。
-func (r *OAuthController) Authorize(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *OAuthController) Authorize(ctx httpctx.Context) *web.Response {
 	user, repository, resp := r.userAndRepo(ctx)
 	if resp != nil {
 		return resp
@@ -218,7 +220,7 @@ func (r *OAuthController) Authorize(ctx goravelhttp.Context) goravelhttp.Respons
 }
 
 // Approve 处理 POST /oauth/authorize。
-func (r *OAuthController) Approve(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *OAuthController) Approve(ctx httpctx.Context) *web.Response {
 	user, repository, resp := r.userAndRepo(ctx)
 	if resp != nil {
 		return resp
@@ -260,7 +262,7 @@ func (r *OAuthController) Approve(ctx goravelhttp.Context) goravelhttp.Response 
 }
 
 // Deny 处理 DELETE /oauth/authorize。
-func (r *OAuthController) Deny(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *OAuthController) Deny(ctx httpctx.Context) *web.Response {
 	session := ctx.Request().Session()
 	redirectURI := fmt.Sprint(session.Get("oauth_redirect_uri"))
 	state := fmt.Sprint(session.Get("oauth_state"))
@@ -284,7 +286,7 @@ func (r *OAuthController) Deny(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // Token 处理 POST /oauth/token。
-func (r *OAuthController) Token(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *OAuthController) Token(ctx httpctx.Context) *web.Response {
 	repository, keys, _ := r.repository()
 	grantType := ctx.Request().Input("grant_type")
 	switch grantType {
@@ -295,13 +297,13 @@ func (r *OAuthController) Token(ctx goravelhttp.Context) goravelhttp.Response {
 	case "client_credentials":
 		return r.tokenFromClientCredentials(ctx, repository, keys)
 	}
-	return ctx.Response().Json(nethttp.StatusBadRequest, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusBadRequest, httpctx.Json{
 		"error": "unsupported_grant_type",
 	})
 }
 
-func (r *OAuthController) tokenFromCode(ctx goravelhttp.Context, repository *repo.OAuthRepository,
-	keys *oauth.Keys) goravelhttp.Response {
+func (r *OAuthController) tokenFromCode(ctx httpctx.Context, repository *repo.OAuthRepository,
+	keys *oauth.Keys) *web.Response {
 	codeValue := ctx.Request().Input("code")
 	clientID := ctx.Request().InputInt("client_id")
 	clientSecret := ctx.Request().Input("client_secret")
@@ -314,28 +316,28 @@ func (r *OAuthController) tokenFromCode(ctx goravelhttp.Context, repository *rep
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if code == nil || code.Revoked || expired(code.ExpiresAt) {
-		return ctx.Response().Json(nethttp.StatusBadRequest, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusBadRequest, httpctx.Json{
 			"error": "invalid_grant",
 		})
 	}
 	client, err := repository.FindClient(clientID)
 	if err != nil || client == nil {
-		return ctx.Response().Json(nethttp.StatusBadRequest, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusBadRequest, httpctx.Json{
 			"error": "invalid_client",
 		})
 	}
 	if !php.VerifyPassword(client.Secret, clientSecret) {
-		return ctx.Response().Json(nethttp.StatusBadRequest, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusBadRequest, httpctx.Json{
 			"error": "invalid_client",
 		})
 	}
 	if redirectURI != "" && !redirectAllowed(client.Redirect, redirectURI) {
-		return ctx.Response().Json(nethttp.StatusBadRequest, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusBadRequest, httpctx.Json{
 			"error": "invalid_grant",
 		})
 	}
 	if code.ClientID != clientID {
-		return ctx.Response().Json(nethttp.StatusBadRequest, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusBadRequest, httpctx.Json{
 			"error": "invalid_grant",
 		})
 	}
@@ -349,20 +351,20 @@ func (r *OAuthController) tokenFromCode(ctx goravelhttp.Context, repository *rep
 	return tokenResponse(ctx, issued)
 }
 
-func (r *OAuthController) tokenFromRefresh(ctx goravelhttp.Context,
-	repository *repo.OAuthRepository, keys *oauth.Keys) goravelhttp.Response {
+func (r *OAuthController) tokenFromRefresh(ctx httpctx.Context,
+	repository *repo.OAuthRepository, keys *oauth.Keys) *web.Response {
 	refresh, err := repository.FindRefreshToken(ctx.Request().Input("refresh_token"))
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if refresh == nil || refresh.Revoked || expired(refresh.ExpiresAt) {
-		return ctx.Response().Json(nethttp.StatusBadRequest, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusBadRequest, httpctx.Json{
 			"error": "invalid_grant",
 		})
 	}
 	accessToken, _ := repository.FindAccessToken(refresh.AccessTokenID)
 	if accessToken == nil {
-		return ctx.Response().Json(nethttp.StatusBadRequest, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusBadRequest, httpctx.Json{
 			"error": "invalid_grant",
 		})
 	}
@@ -380,7 +382,7 @@ func (r *OAuthController) tokenFromRefresh(ctx goravelhttp.Context,
 //
 // RFC 6749 要求客户端凭据先做 form-urlencoded 再做 Base64；这里对 id/secret
 // 各做一次 QueryUnescape。
-func basicClient(ctx goravelhttp.Context) (int, string, bool) {
+func basicClient(ctx httpctx.Context) (int, string, bool) {
 	header := ctx.Request().Header("Authorization")
 	if header == "" || !strings.HasPrefix(strings.ToLower(header), "basic ") {
 		return 0, "", false
@@ -411,8 +413,8 @@ func basicClient(ctx goravelhttp.Context) (int, string, bool) {
 //
 // Passport 默认启用该 grant（password grant 默认关闭）；没有用户，也不下发
 // refresh token。scope 省略时使用 Passport 的默认 scope `User.Read`。
-func (r *OAuthController) tokenFromClientCredentials(ctx goravelhttp.Context,
-	repository *repo.OAuthRepository, keys *oauth.Keys) goravelhttp.Response {
+func (r *OAuthController) tokenFromClientCredentials(ctx httpctx.Context,
+	repository *repo.OAuthRepository, keys *oauth.Keys) *web.Response {
 	clientID := ctx.Request().InputInt("client_id")
 	clientSecret := ctx.Request().Input("client_secret")
 	if id, secret, ok := basicClient(ctx); ok {
@@ -424,12 +426,12 @@ func (r *OAuthController) tokenFromClientCredentials(ctx goravelhttp.Context,
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if client == nil || client.Revoked {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"error": "invalid_client",
 		})
 	}
 	if client.Secret != "" && !php.VerifyPassword(client.Secret, clientSecret) {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"error": "invalid_client",
 		})
 	}
@@ -448,7 +450,7 @@ func (r *OAuthController) tokenFromClientCredentials(ctx goravelhttp.Context,
 }
 
 // Tokens 处理 GET /oauth/tokens。
-func (r *OAuthController) Tokens(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *OAuthController) Tokens(ctx httpctx.Context) *web.Response {
 	user, repository, resp := r.userAndRepo(ctx)
 	if resp != nil {
 		return resp
@@ -461,7 +463,7 @@ func (r *OAuthController) Tokens(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // DeleteToken 处理 DELETE /oauth/tokens/{token_id}。
-func (r *OAuthController) DeleteToken(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *OAuthController) DeleteToken(ctx httpctx.Context) *web.Response {
 	user, repository, resp := r.userAndRepo(ctx)
 	if resp != nil {
 		return resp
@@ -469,23 +471,23 @@ func (r *OAuthController) DeleteToken(ctx goravelhttp.Context) goravelhttp.Respo
 	return revokeTokenForUser(ctx, repository, user.UID, ctx.Request().Route("token_id"))
 }
 
-func (r *OAuthController) userAndRepo(ctx goravelhttp.Context) (*model.User,
-	*repo.OAuthRepository, goravelhttp.Response) {
+func (r *OAuthController) userAndRepo(ctx httpctx.Context) (*model.User,
+	*repo.OAuthRepository, *web.Response) {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return nil, nil, nil
 	}
 	users := repo.NewUserRepository(conn, dialect)
-	user, err := auth.CurrentUser(ctx, users)
+	user, _, err := auth.CurrentUser(ctx.Raw(), users)
 	if err != nil || user == nil {
 		return nil, nil, ctx.Response().Json(nethttp.StatusUnauthorized,
-			goravelhttp.Json{"message": "Unauthenticated."})
+			httpctx.Json{"message": "Unauthenticated."})
 	}
 	return user, repo.NewOAuthRepository(conn, dialect), nil
 }
 
 // PersonalTokens 处理 GET /oauth/personal-access-tokens。
-func (r *OAuthController) PersonalTokens(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *OAuthController) PersonalTokens(ctx httpctx.Context) *web.Response {
 	user, repository, resp := r.userAndRepo(ctx)
 	if resp != nil {
 		return resp
@@ -509,7 +511,7 @@ func (r *OAuthController) PersonalTokens(ctx goravelhttp.Context) goravelhttp.Re
 }
 
 // StorePersonalToken 处理 POST /oauth/personal-access-tokens。
-func (r *OAuthController) StorePersonalToken(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *OAuthController) StorePersonalToken(ctx httpctx.Context) *web.Response {
 	user, repository, resp := r.userAndRepo(ctx)
 	if resp != nil {
 		return resp
@@ -551,14 +553,14 @@ func (r *OAuthController) StorePersonalToken(ctx goravelhttp.Context) goravelhtt
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"accessTokenId": issued.TokenID, "tokenType": "Bearer",
 		"expiresIn": issued.ExpiresIn, "accessToken": issued.AccessToken,
 	})
 }
 
 // DeletePersonalToken 处理 DELETE /oauth/personal-access-tokens/{token_id}。
-func (r *OAuthController) DeletePersonalToken(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *OAuthController) DeletePersonalToken(ctx httpctx.Context) *web.Response {
 	user, repository, resp := r.userAndRepo(ctx)
 	if resp != nil {
 		return resp
@@ -567,8 +569,8 @@ func (r *OAuthController) DeletePersonalToken(ctx goravelhttp.Context) goravelht
 }
 
 // revokeTokenForUser 对应 Passport 的 findForUser + revoke（同时撤销 refresh token）。
-func revokeTokenForUser(ctx goravelhttp.Context, repository *repo.OAuthRepository,
-	uid int, id string) goravelhttp.Response {
+func revokeTokenForUser(ctx httpctx.Context, repository *repo.OAuthRepository,
+	uid int, id string) *web.Response {
 	token, err := repository.FindTokenForUser(id, uid)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -583,10 +585,10 @@ func revokeTokenForUser(ctx goravelhttp.Context, repository *repo.OAuthRepositor
 	return ctx.Response().String(nethttp.StatusNoContent, "")
 }
 
-func tokenList(repository *repo.OAuthRepository, tokens []repo.OAuthAccessToken) []goravelhttp.Json {
-	data := make([]goravelhttp.Json, 0, len(tokens))
+func tokenList(repository *repo.OAuthRepository, tokens []repo.OAuthAccessToken) []httpctx.Json {
+	data := make([]httpctx.Json, 0, len(tokens))
 	for _, token := range tokens {
-		entry := goravelhttp.Json{
+		entry := httpctx.Json{
 			"id": token.ID, "user_id": token.UserID, "client_id": token.ClientID,
 			"name": token.Name, "scopes": token.Scopes, "revoked": token.Revoked,
 			"created_at": token.CreatedAt, "updated_at": token.UpdatedAt,
@@ -628,7 +630,7 @@ func knownScope(repository *repo.OAuthRepository, scope string) bool {
 
 // RefreshTransientToken 处理 POST /oauth/token/refresh。
 // 对应 Passport 的 TransientTokenController@refresh：返回 "Refreshed." 并下发 laravel_token cookie。
-func (r *OAuthController) RefreshTransientToken(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *OAuthController) RefreshTransientToken(ctx httpctx.Context) *web.Response {
 	user, _, resp := r.userAndRepo(ctx)
 	if resp != nil {
 		return resp
@@ -649,13 +651,12 @@ func (r *OAuthController) RefreshTransientToken(ctx goravelhttp.Context) goravel
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	response := ctx.Response().Cookie(goravelhttp.Cookie{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{}).WithCookie(&nethttp.Cookie{
 		Name:     "laravel_token",
 		Value:    token,
 		Expires:  expires,
 		Path:     "/",
 		HttpOnly: true,
-		SameSite: "lax",
+		SameSite: nethttp.SameSiteLaxMode,
 	})
-	return response.String(nethttp.StatusOK, "Refreshed.")
 }

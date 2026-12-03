@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"sort"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/internal/i18n"
 	"neoskin/internal/service"
@@ -20,7 +22,7 @@ import (
 // 翻译，PHP 同样保持英文）。PHP 的首条消息取规则声明顺序，Go 调用方以 map
 // 传参，这里按字段名排序保证确定性——仅在多个字段同时失败时可能选中不同的
 // 首条消息（每条字段消息本身与 PHP 一致）。
-func validationFailed(ctx goravelhttp.Context, errors map[string][]string) goravelhttp.Response {
+func validationFailed(ctx httpctx.Context, errors map[string][]string) *web.Response {
 	fields := make([]string, 0, len(errors))
 	total := 0
 	for field, messages := range errors {
@@ -44,7 +46,7 @@ func validationFailed(ctx goravelhttp.Context, errors map[string][]string) gorav
 		message += fmt.Sprintf(" (and %d more %s)", total-1, plural)
 	}
 
-	return ctx.Response().Json(http.StatusUnprocessableEntity, goravelhttp.Json{
+	return ctx.Response().Json(http.StatusUnprocessableEntity, httpctx.Json{
 		"message": message,
 		"errors":  errors,
 	})
@@ -54,7 +56,7 @@ func validationFailed(ctx goravelhttp.Context, errors map[string][]string) gorav
 // 文案取自 resources/lang/<locale>/validation.yml，`:attribute` 使用
 // validation.attributes 中的友好名称（未定义时保留原始字段名），其余占位符
 // 由 params 以 key/value 交替传入（如 "min", "8", "max", "16"）。
-func vMsg(ctx goravelhttp.Context, rule, field string, params ...string) string {
+func vMsg(ctx httpctx.Context, rule, field string, params ...string) string {
 	return validationMessage(translatorFor(ctx), rule, field, params...)
 }
 
@@ -71,58 +73,58 @@ func validationMessage(translator *i18n.Translator, rule, field string, params .
 	return translator.Trans("validation."+rule, pairs)
 }
 
-func vRequired(ctx goravelhttp.Context, field string) string {
+func vRequired(ctx httpctx.Context, field string) string {
 	return vMsg(ctx, "required", field)
 }
 
-func vEmail(ctx goravelhttp.Context, field string) string {
+func vEmail(ctx httpctx.Context, field string) string {
 	return vMsg(ctx, "email", field)
 }
 
-func vUnique(ctx goravelhttp.Context, field string) string {
+func vUnique(ctx httpctx.Context, field string) string {
 	return vMsg(ctx, "unique", field)
 }
 
-func vIn(ctx goravelhttp.Context, field string) string {
+func vIn(ctx httpctx.Context, field string) string {
 	return vMsg(ctx, "in", field)
 }
 
-func vExists(ctx goravelhttp.Context, field string) string {
+func vExists(ctx httpctx.Context, field string) string {
 	return vMsg(ctx, "exists", field)
 }
 
-func vInteger(ctx goravelhttp.Context, field string) string {
+func vInteger(ctx httpctx.Context, field string) string {
 	return vMsg(ctx, "integer", field)
 }
 
-func vBoolean(ctx goravelhttp.Context, field string) string {
+func vBoolean(ctx httpctx.Context, field string) string {
 	return vMsg(ctx, "boolean", field)
 }
 
-func vURL(ctx goravelhttp.Context, field string) string {
+func vURL(ctx httpctx.Context, field string) string {
 	return vMsg(ctx, "url", field)
 }
 
-func vConfirmed(ctx goravelhttp.Context, field string) string {
+func vConfirmed(ctx httpctx.Context, field string) string {
 	return vMsg(ctx, "confirmed", field)
 }
 
-func vMinString(ctx goravelhttp.Context, field, min string) string {
+func vMinString(ctx httpctx.Context, field, min string) string {
 	return vMsg(ctx, "min.string", field, "min", min)
 }
 
-func vMaxString(ctx goravelhttp.Context, field, max string) string {
+func vMaxString(ctx httpctx.Context, field, max string) string {
 	return vMsg(ctx, "max.string", field, "max", max)
 }
 
-func vSizeString(ctx goravelhttp.Context, field, size string) string {
+func vSizeString(ctx httpctx.Context, field, size string) string {
 	return vMsg(ctx, "size.string", field, "size", size)
 }
 
 // vPasswordMessage 复刻 Laravel `required|min:N|max:M` 的字符串规则行为：
 // 空值只报 required（required 失败后其余规则不再执行），过短报 min.string，
 // 过长报 max.string。
-func vPasswordMessage(ctx goravelhttp.Context, field, value string, min, max int) string {
+func vPasswordMessage(ctx httpctx.Context, field, value string, min, max int) string {
 	switch {
 	case value == "":
 		return vRequired(ctx, field)
@@ -134,13 +136,13 @@ func vPasswordMessage(ctx goravelhttp.Context, field, value string, min, max int
 	return ""
 }
 
-func vMimes(ctx goravelhttp.Context, field, values string) string {
+func vMimes(ctx httpctx.Context, field, values string) string {
 	return vMsg(ctx, "mimes", field, "values", values)
 }
 
 // vCaptcha 对应 PHP Rules\Captcha::message：配置了 reCAPTCHA secret 时用
 // validation.recaptcha，否则用 validation.captcha。
-func vCaptcha(ctx goravelhttp.Context, options *service.Option) string {
+func vCaptcha(ctx httpctx.Context, options *service.Option) string {
 	if options != nil && options.Get("recaptcha_secretkey") != "" {
 		return vMsg(ctx, "recaptcha", "captcha")
 	}

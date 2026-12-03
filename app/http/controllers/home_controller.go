@@ -11,7 +11,9 @@ import (
 	"strconv"
 	"strings"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	localeMiddleware "neoskin/app/http/middleware"
 	"neoskin/internal/auth"
@@ -30,7 +32,7 @@ func NewHomeController() *HomeController {
 }
 
 // Index 处理 GET /。
-func (r *HomeController) Index(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *HomeController) Index(ctx httpctx.Context) *web.Response {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -39,7 +41,7 @@ func (r *HomeController) Index(ctx goravelhttp.Context) goravelhttp.Response {
 	locale := localeMiddleware.LocaleOf(ctx)
 	translator := i18n.New(locale, repo.NewLanguageLineRepository(conn, dialect).Overrides(locale))
 	users := repo.NewUserRepository(conn, dialect)
-	user, _ := auth.CurrentUser(ctx, users)
+	user, _, _ := auth.CurrentUser(ctx.Raw(), users)
 
 	siteName := localizedOption(options, "site_name", locale, "NeoSkin")
 	navbarColor := options.Get("navbar_color")
@@ -84,7 +86,7 @@ func (r *HomeController) Index(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // LangJS 处理 GET /lang/{locale}.js：生成 blessing.i18n = {...}。
-func (r *HomeController) LangJS(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *HomeController) LangJS(ctx httpctx.Context) *web.Response {
 	file := ctx.Request().Route("file")
 	if !strings.HasSuffix(file, ".js") {
 		return ctx.Response().String(nethttp.StatusNotFound, "Not Found")
@@ -174,7 +176,7 @@ func customCopyright(options *service.Option, locale, siteName, siteURL string, 
 	).Replace(text)
 }
 
-func languageOptions(ctx goravelhttp.Context, _ string) []view.Language {
+func languageOptions(ctx httpctx.Context, _ string) []view.Language {
 	queries := ctx.Request().Queries()
 	path := ctx.Request().Path()
 	host := ctx.Request().Host()

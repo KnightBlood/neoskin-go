@@ -14,7 +14,9 @@ import (
 	"strings"
 	"time"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/app/facades"
 	"neoskin/internal/runtime"
@@ -46,7 +48,7 @@ func (r *UpdateController) manager() *update.Manager {
 }
 
 // Show 处理 GET /admin/update。
-func (r *UpdateController) Show(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UpdateController) Show(ctx httpctx.Context) *web.Response {
 	if _, _, _, resp := requireAdmin(ctx); resp != nil {
 		return resp
 	}
@@ -90,7 +92,7 @@ func (r *UpdateController) Show(ctx goravelhttp.Context) goravelhttp.Response {
 		}
 	}
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"latest":         latest,
 		"current":        current,
 		"error":          updateError,
@@ -98,14 +100,14 @@ func (r *UpdateController) Show(ctx goravelhttp.Context) goravelhttp.Response {
 		"package":        packageInfo,
 		"notice":         notice,
 		"patch_releases": []any{},
-		"upload_limits": goravelhttp.Json{
+		"upload_limits": httpctx.Json{
 			"application": update.MaxBytes, "upload": update.MaxBytes,
 		},
 	})
 }
 
 // UpdatePage 处理 GET /admin/update（HTML 页面）。
-func (r *UpdateController) UpdatePage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UpdateController) UpdatePage(ctx httpctx.Context) *web.Response {
 	if _, _, _, resp := requireAdminPage(ctx); resp != nil {
 		return resp
 	}
@@ -150,21 +152,21 @@ func (r *UpdateController) UpdatePage(ctx goravelhttp.Context) goravelhttp.Respo
 }
 
 // Download 处理 POST /admin/update/download。
-func (r *UpdateController) Download(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UpdateController) Download(ctx httpctx.Context) *web.Response {
 	if _, _, _, resp := requireAdmin(ctx); resp != nil {
 		return resp
 	}
 	info, _ := r.remoteInfo(ctx)
 	current := facades.Config().GetString("app.version", "6.0.11_patch")
 	if info == nil || update.Compare(info.Latest, current) <= 0 || info.URL == "" {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "admin.update.info.up-to-date"),
 		})
 	}
 
 	path, status, err := downloadToTemp(info.URL)
 	if err != nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "admin.download.errors.download", "error", fmt.Sprint(status)),
 		})
 	}
@@ -173,24 +175,24 @@ func (r *UpdateController) Download(ctx goravelhttp.Context) goravelhttp.Respons
 	manager := r.manager()
 	if info.Package == "full" {
 		if !validSHA256(info.SHA256) {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": "运行包校验值与更新信息不一致，请重新检查更新。",
 			})
 		}
 		sum, err := fileSHA256(path)
 		if err != nil || !strings.EqualFold(sum, info.SHA256) {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": "运行包校验值与更新信息不一致，请重新检查更新。",
 			})
 		}
 		prepared, err := manager.Prepare(path)
 		if err != nil {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": err.Error(),
 			})
 		}
 		if prepared.Version != info.Latest {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": "运行包版本与更新信息不一致。",
 			})
 		}
@@ -198,25 +200,25 @@ func (r *UpdateController) Download(ctx goravelhttp.Context) goravelhttp.Respons
 		if session := ctx.Request().Session(); session != nil {
 			session.Put(sessionPackageKey, string(raw))
 		}
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 0, "message": "运行包已下载并校验，请确认后安装。",
-			"data": goravelhttp.Json{"review": true},
+			"data": httpctx.Json{"review": true},
 		})
 	}
 
 	if err := manager.Extract(path); err != nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": err.Error(),
 		})
 	}
 	removeCaches()
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "admin.update.complete"),
 	})
 }
 
 // Upload 处理 POST /admin/update/upload。
-func (r *UpdateController) Upload(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UpdateController) Upload(ctx httpctx.Context) *web.Response {
 	if _, _, _, resp := requireAdmin(ctx); resp != nil {
 		return resp
 	}
@@ -239,7 +241,7 @@ func (r *UpdateController) Upload(ctx goravelhttp.Context) goravelhttp.Response 
 }
 
 // Install 处理 POST /admin/update/install。
-func (r *UpdateController) Install(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UpdateController) Install(ctx httpctx.Context) *web.Response {
 	if _, _, _, resp := requireAdmin(ctx); resp != nil {
 		return resp
 	}
@@ -275,7 +277,7 @@ func (r *UpdateController) Install(ctx goravelhttp.Context) goravelhttp.Response
 	}
 	if err := r.manager().Install(id); err != nil {
 		if wantsJSON {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": err.Error(),
 			})
 		}
@@ -287,21 +289,21 @@ func (r *UpdateController) Install(ctx goravelhttp.Context) goravelhttp.Response
 	}
 	message := "系统程序已更新，版本检查与数据库升级将在后续请求中完成。"
 	if wantsJSON {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 0, "message": message,
 		})
 	}
 	return r.redirectNotice(ctx, "update_notice", message)
 }
 
-func (r *UpdateController) redirectNotice(ctx goravelhttp.Context, key, message string) goravelhttp.Response {
+func (r *UpdateController) redirectNotice(ctx httpctx.Context, key, message string) *web.Response {
 	if session := ctx.Request().Session(); session != nil {
 		session.Put(key, message)
 	}
 	return ctx.Response().Redirect(nethttp.StatusFound, "/admin/update")
 }
 
-func (r *UpdateController) remoteInfo(ctx goravelhttp.Context) (*updateRemote, string) {
+func (r *UpdateController) remoteInfo(ctx httpctx.Context) (*updateRemote, string) {
 	source := facades.Config().GetString("app.update_source")
 	if _, conn, dialect, resp := requireAdmin(ctx); resp == nil {
 		if value := service.NewOption(conn, dialect).Get("update_source"); value != "" {

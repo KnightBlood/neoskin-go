@@ -7,7 +7,9 @@ import (
 	"strings"
 	"time"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/app/facades"
 	"neoskin/internal/laravel"
@@ -17,7 +19,7 @@ import (
 )
 
 // Forgot 处理 GET /auth/forgot。
-func (r *AuthController) Forgot(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AuthController) Forgot(ctx httpctx.Context) *web.Response {
 	if user, _, _, err := currentUser(ctx); err == nil && user != nil {
 		return ctx.Response().Redirect(nethttp.StatusFound, "/user")
 	}
@@ -29,7 +31,7 @@ func (r *AuthController) Forgot(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // HandleForgot 处理 POST /auth/forgot。
-func (r *AuthController) HandleForgot(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AuthController) HandleForgot(ctx httpctx.Context) *web.Response {
 	email := strings.TrimSpace(ctx.Request().Input("email"))
 	_, conn, dialect, err := currentUser(ctx)
 	if err != nil {
@@ -54,7 +56,7 @@ func (r *AuthController) HandleForgot(ctx goravelhttp.Context) goravelhttp.Respo
 	cacheKey := fmt.Sprintf("%x", sha1.Sum([]byte("last_mail_"+ip)))
 	if last := facades.Cache().GetInt(cacheKey, 0); last > 0 {
 		if remain := 180 + last - int(time.Now().Unix()); remain > 0 {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 2, "message": t(ctx, "auth.forgot.frequent-mail"),
 			})
 		}
@@ -65,7 +67,7 @@ func (r *AuthController) HandleForgot(ctx goravelhttp.Context) goravelhttp.Respo
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "auth.forgot.unregistered"),
 		})
 	}
@@ -83,20 +85,20 @@ func (r *AuthController) HandleForgot(ctx goravelhttp.Context) goravelhttp.Respo
 		`<p>点击此链接重置您的密码：<a href="` + url + `">` + url + `</a></p>` +
 		"<p>如果您并没有访问过我们的网站，或没有进行上述操作，请忽略这封邮件。</p>"
 	if err := sendMail(email, "重置您在 "+siteName+" 上的账户密码", body); err != nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 2, "message": t(ctx, "auth.forgot.failed", "msg", err.Error()),
 		})
 	}
 	_ = facades.Cache().Put(cacheKey, int(time.Now().Unix()), time.Hour)
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "auth.forgot.success"),
 	})
 }
 
 // Reset 处理 GET /auth/reset/{uid}。
-func (r *AuthController) Reset(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AuthController) Reset(ctx httpctx.Context) *web.Response {
 	if !validSignedRequest(ctx) {
-		return ctx.Response().Json(nethttp.StatusForbidden, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusForbidden, httpctx.Json{
 			"message": t(ctx, "auth.reset.invalid"),
 		})
 	}
@@ -116,9 +118,9 @@ func (r *AuthController) Reset(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // HandleReset 处理 POST /auth/reset/{uid}。
-func (r *AuthController) HandleReset(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AuthController) HandleReset(ctx httpctx.Context) *web.Response {
 	if !validSignedRequest(ctx) {
-		return ctx.Response().Json(nethttp.StatusForbidden, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusForbidden, httpctx.Json{
 			"message": t(ctx, "auth.reset.invalid"),
 		})
 	}
@@ -147,24 +149,24 @@ func (r *AuthController) HandleReset(ctx goravelhttp.Context) goravelhttp.Respon
 	if err := users.UpdatePassword(user.UID, hashed); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "auth.reset.success"),
 	})
 }
 
 // Verify 处理 GET /auth/verify/{user}。
-func (r *AuthController) Verify(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AuthController) Verify(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if !service.NewOption(conn, dialect).Bool("require_verification", false) {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.verification.disabled"),
 		})
 	}
 	if !validSignedRequest(ctx) {
-		return ctx.Response().Json(nethttp.StatusForbidden, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusForbidden, httpctx.Json{
 			"message": t(ctx, "auth.verify.invalid"),
 		})
 	}
@@ -173,9 +175,9 @@ func (r *AuthController) Verify(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // HandleVerify 处理 POST /auth/verify/{user}。
-func (r *AuthController) HandleVerify(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AuthController) HandleVerify(ctx httpctx.Context) *web.Response {
 	if !validSignedRequest(ctx) {
-		return ctx.Response().Json(nethttp.StatusForbidden, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusForbidden, httpctx.Json{
 			"message": t(ctx, "auth.verify.invalid"),
 		})
 	}
@@ -203,9 +205,9 @@ func (r *AuthController) HandleVerify(ctx goravelhttp.Context) goravelhttp.Respo
 		return ctx.Response().String(nethttp.StatusNotFound, "Not Found")
 	}
 	if !strings.EqualFold(user.Email, email) {
-		return ctx.Response().Json(nethttp.StatusUnprocessableEntity, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnprocessableEntity, httpctx.Json{
 			"message": t(ctx, "auth.verify.not-matched"),
-			"errors": goravelhttp.Json{
+			"errors": httpctx.Json{
 				"email": []string{"邮箱不匹配"},
 			},
 		})
@@ -217,13 +219,13 @@ func (r *AuthController) HandleVerify(ctx goravelhttp.Context) goravelhttp.Respo
 }
 
 // BindPage 处理 GET /auth/bind。
-func (r *AuthController) BindPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AuthController) BindPage(ctx httpctx.Context) *web.Response {
 	user, _, _, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -235,13 +237,13 @@ func (r *AuthController) BindPage(ctx goravelhttp.Context) goravelhttp.Response 
 }
 
 // Bind 处理 POST /auth/bind（AuthController@fillEmail）。
-func (r *AuthController) Bind(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AuthController) Bind(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -272,19 +274,19 @@ func (r *AuthController) Bind(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // SendVerification 处理 POST /user/email-verification。
-func (r *AuthController) SendVerification(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AuthController) SendVerification(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
 	options := service.NewOption(conn, dialect)
 	if !options.Bool("require_verification", false) {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.verification.disabled"),
 		})
 	}
@@ -296,12 +298,12 @@ func (r *AuthController) SendVerification(ctx goravelhttp.Context) goravelhttp.R
 		}
 	}
 	if remain := 60 + last - int(time.Now().Unix()); remain > 0 {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.verification.frequent-mail"),
 		})
 	}
 	if user.Verified {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.verification.verified"),
 		})
 	}
@@ -317,20 +319,20 @@ func (r *AuthController) SendVerification(ctx goravelhttp.Context) goravelhttp.R
 		`<p><a href="` + url + `">` + url + `</a></p>` +
 		"<p>如果您并没有注册 " + siteName + "，请忽略这封邮件。</p>"
 	if err := sendMail(user.Email, "验证您在 "+siteName+" 上的邮箱", body); err != nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 2, "message": t(ctx, "user.verification.failed", "msg", err.Error()),
 		})
 	}
 	if session != nil {
 		session.Put("last_mail_time", int(time.Now().Unix()))
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "user.verification.success"),
 	})
 }
 
 // validSignedRequest 校验 Laravel 相对签名 URL（hasValidSignature(false)）。
-func validSignedRequest(ctx goravelhttp.Context) bool {
+func validSignedRequest(ctx httpctx.Context) bool {
 	path := "/" + strings.TrimPrefix(ctx.Request().Path(), "/")
 	raw := ""
 	if origin := ctx.Request().Origin(); origin != nil && origin.URL != nil {
@@ -340,7 +342,7 @@ func validSignedRequest(ctx goravelhttp.Context) bool {
 }
 
 // consumeCaptcha 校验并消费 session 中的验证码。
-func consumeCaptcha(ctx goravelhttp.Context, input string) bool {
+func consumeCaptcha(ctx httpctx.Context, input string) bool {
 	expected := ""
 	if session := ctx.Request().Session(); session != nil {
 		if value := session.Pull("captcha"); value != nil {

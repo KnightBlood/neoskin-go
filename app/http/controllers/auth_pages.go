@@ -6,7 +6,9 @@ import (
 	"html/template"
 	nethttp "net/http"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	localeMiddleware "neoskin/app/http/middleware"
 	"neoskin/internal/i18n"
@@ -17,8 +19,8 @@ import (
 )
 
 // renderAuthPage 渲染 auth-* 页面（登录/注册/找回/绑定/验证）。
-func renderAuthPage(ctx goravelhttp.Context, page, titleKey string,
-	extra map[string]any, message, errMessage, nickname string) goravelhttp.Response {
+func renderAuthPage(ctx httpctx.Context, page, titleKey string,
+	extra map[string]any, message, errMessage, nickname string) *web.Response {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -45,7 +47,7 @@ func renderAuthPage(ctx goravelhttp.Context, page, titleKey string,
 }
 
 // pullFlash 读取并移除 session 中的一次性消息。
-func pullFlash(ctx goravelhttp.Context, key string) string {
+func pullFlash(ctx httpctx.Context, key string) string {
 	session := ctx.Request().Session()
 	if session == nil {
 		return ""

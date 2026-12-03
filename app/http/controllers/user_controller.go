@@ -9,7 +9,9 @@ import (
 	"strings"
 	"time"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	localeMiddleware "neoskin/app/http/middleware"
 	"neoskin/internal/auth"
@@ -29,13 +31,13 @@ func NewUserController() *UserController {
 	return &UserController{}
 }
 
-func (r *UserController) current(ctx goravelhttp.Context) (*model.User, *repo.UserRepository, error) {
+func (r *UserController) current(ctx httpctx.Context) (*model.User, *repo.UserRepository, error) {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return nil, nil, err
 	}
 	users := repo.NewUserRepository(conn, dialect)
-	user, err := auth.CurrentUser(ctx, users)
+	user, _, err := auth.CurrentUser(ctx.Raw(), users)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -44,13 +46,13 @@ func (r *UserController) current(ctx goravelhttp.Context) (*model.User, *repo.Us
 }
 
 // Profile 处理 GET /user/profile（当前返回 JSON；模板接入后替换）。
-func (r *UserController) Profile(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UserController) Profile(ctx httpctx.Context) *web.Response {
 	user, _, err := r.current(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -59,13 +61,13 @@ func (r *UserController) Profile(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // HandleProfile 处理 POST /user/profile（nickname/password/email/delete）。
-func (r *UserController) HandleProfile(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UserController) HandleProfile(ctx httpctx.Context) *web.Response {
 	user, users, err := r.current(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -84,7 +86,7 @@ func (r *UserController) HandleProfile(ctx goravelhttp.Context) goravelhttp.Resp
 		}
 		plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventUserProfileUpdated,
 			Payload: map[string]any{"uid": user.UID, "action": "nickname"}})
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 0, "message": t(ctx, "user.profile.nickname.success", "nickname", nickname),
 		})
 
@@ -104,7 +106,7 @@ func (r *UserController) HandleProfile(ctx goravelhttp.Context) goravelhttp.Resp
 			return validationFailed(ctx, errs)
 		}
 		if !php.VerifyPassword(user.Password, current) {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "user.profile.password.wrong-password"),
 			})
 		}
@@ -117,8 +119,8 @@ func (r *UserController) HandleProfile(ctx goravelhttp.Context) goravelhttp.Resp
 		}
 		plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventUserProfileUpdated,
 			Payload: map[string]any{"uid": user.UID, "action": "password"}})
-		_ = auth.Logout(ctx, users)
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		_, _ = auth.Logout(ctx.Raw(), users)
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 0, "message": t(ctx, "user.profile.password.success"),
 		})
 
@@ -137,12 +139,12 @@ func (r *UserController) HandleProfile(ctx goravelhttp.Context) goravelhttp.Resp
 			})
 		}
 		if count, _ := users.CountByEmail(email); count > 0 {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "user.profile.email.existed"),
 			})
 		}
 		if !php.VerifyPassword(user.Password, password) {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "user.profile.email.wrong-password"),
 			})
 		}
@@ -151,45 +153,45 @@ func (r *UserController) HandleProfile(ctx goravelhttp.Context) goravelhttp.Resp
 		}
 		plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventUserProfileUpdated,
 			Payload: map[string]any{"uid": user.UID, "action": "email"}})
-		_ = auth.Logout(ctx, users)
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		_, _ = auth.Logout(ctx.Raw(), users)
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 0, "message": t(ctx, "user.profile.email.success"),
 		})
 
 	case "delete":
 		password := ctx.Request().Input("password")
 		if user.IsAdmin() {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "user.profile.delete.admin"),
 			})
 		}
 		if !php.VerifyPassword(user.Password, password) {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "user.profile.delete.wrong-password"),
 			})
 		}
 		if err := users.Delete(user.UID); err != nil {
 			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 		}
-		_ = auth.Logout(ctx, users)
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		_, _ = auth.Logout(ctx.Raw(), users)
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 0, "message": t(ctx, "user.profile.delete.success"),
 		})
 	}
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 1, "message": t(ctx, "general.illegal-parameters"),
 	})
 }
 
 // SetAvatar 处理 POST /user/profile/avatar。
-func (r *UserController) SetAvatar(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UserController) SetAvatar(ctx httpctx.Context) *web.Response {
 	user, users, err := r.current(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -212,17 +214,17 @@ func (r *UserController) SetAvatar(ctx goravelhttp.Context) goravelhttp.Response
 			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 		}
 		if texture == nil {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "skinlib.non-existent"),
 			})
 		}
 		if texture.Type == "cape" {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "user.profile.avatar.wrong-type"),
 			})
 		}
 		if !texture.Public && texture.Uploader != user.UID && !user.IsAdmin() {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "skinlib.show.private"),
 			})
 		}
@@ -232,19 +234,19 @@ func (r *UserController) SetAvatar(ctx goravelhttp.Context) goravelhttp.Response
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "user.profile.avatar.success"),
 	})
 }
 
 // ScoreInfo 处理 GET /user/score-info。
-func (r *UserController) ScoreInfo(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UserController) ScoreInfo(ctx httpctx.Context) *web.Response {
 	user, _, err := r.current(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -259,16 +261,16 @@ func (r *UserController) ScoreInfo(ctx goravelhttp.Context) goravelhttp.Response
 	playerCount, _ := players.CountByUID(user.UID)
 	storage, _ := textures.SumSizeByUploader(user.UID)
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
-		"user": goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
+		"user": httpctx.Json{
 			"score":      user.Score,
 			"lastSignAt": user.LastSignAt,
 		},
-		"rate": goravelhttp.Json{
+		"rate": httpctx.Json{
 			"storage": options.Int("score_per_storage", 0),
 			"players": options.Int("score_per_player", 0),
 		},
-		"usage": goravelhttp.Json{
+		"usage": httpctx.Json{
 			"players": playerCount,
 			"storage": storage,
 		},
@@ -278,13 +280,13 @@ func (r *UserController) ScoreInfo(ctx goravelhttp.Context) goravelhttp.Response
 }
 
 // Sign 处理 POST /user/sign。
-func (r *UserController) Sign(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UserController) Sign(ctx httpctx.Context) *web.Response {
 	user, users, err := r.current(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -310,7 +312,7 @@ func (r *UserController) Sign(ctx goravelhttp.Context) goravelhttp.Response {
 		}
 	}
 	if !canSign {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": "",
 		})
 	}
@@ -329,20 +331,20 @@ func (r *UserController) Sign(ctx goravelhttp.Context) goravelhttp.Response {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "user.sign-success", "score", fmt.Sprint(acquired)),
-		"data": goravelhttp.Json{"score": score},
+		"data": httpctx.Json{"score": score},
 	})
 }
 
 // DarkMode 处理 PUT /user/dark-mode（切换）。
-func (r *UserController) DarkMode(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UserController) DarkMode(ctx httpctx.Context) *web.Response {
 	user, users, err := r.current(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -364,7 +366,7 @@ func toUserJSON(user *model.User) userJSON {
 }
 
 // Index 处理 GET /user：用户中心仪表盘。
-func (r *UserController) Index(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UserController) Index(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -480,8 +482,8 @@ func (r *UserController) Index(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // userPageShell 构建用户中心最外层布局（header/sidebar/user-panel）。
-func (r *UserController) userPageShell(ctx goravelhttp.Context, titleKey string) (*view.UserData,
-	*i18n.Translator, goravelhttp.Response) {
+func (r *UserController) userPageShell(ctx httpctx.Context, titleKey string) (*view.UserData,
+	*i18n.Translator, *web.Response) {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -557,8 +559,8 @@ func (r *UserController) userPageShell(ctx goravelhttp.Context, titleKey string)
 	return &data, translator, nil
 }
 
-func renderUserPage(ctx goravelhttp.Context, templateName string, data *view.UserData,
-	translator *i18n.Translator) goravelhttp.Response {
+func renderUserPage(ctx httpctx.Context, templateName string, data *view.UserData,
+	translator *i18n.Translator) *web.Response {
 	body, err := view.Render(templateName, data, translator)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -567,7 +569,7 @@ func renderUserPage(ctx goravelhttp.Context, templateName string, data *view.Use
 }
 
 // ProfilePage 处理 GET /user/profile。
-func (r *UserController) ProfilePage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UserController) ProfilePage(ctx httpctx.Context) *web.Response {
 	data, translator, resp := r.userPageShell(ctx, "general.profile")
 	if resp != nil {
 		return resp
@@ -576,7 +578,7 @@ func (r *UserController) ProfilePage(ctx goravelhttp.Context) goravelhttp.Respon
 }
 
 // PlayerPage 处理 GET /user/player。
-func (r *UserController) PlayerPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UserController) PlayerPage(ctx httpctx.Context) *web.Response {
 	data, translator, resp := r.userPageShell(ctx, "general.player-manage")
 	if resp != nil {
 		return resp
@@ -585,7 +587,7 @@ func (r *UserController) PlayerPage(ctx goravelhttp.Context) goravelhttp.Respons
 }
 
 // ClosetPage 处理 GET /user/closet。
-func (r *UserController) ClosetPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UserController) ClosetPage(ctx httpctx.Context) *web.Response {
 	data, translator, resp := r.userPageShell(ctx, "general.my-closet")
 	if resp != nil {
 		return resp
@@ -594,7 +596,7 @@ func (r *UserController) ClosetPage(ctx goravelhttp.Context) goravelhttp.Respons
 }
 
 // OAuthPage 处理 GET /user/oauth/manage。
-func (r *UserController) OAuthPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UserController) OAuthPage(ctx httpctx.Context) *web.Response {
 	data, translator, resp := r.userPageShell(ctx, "general.oauth-manage")
 	if resp != nil {
 		return resp
@@ -625,7 +627,7 @@ func pagination(base string, page, perPage, total int) view.Pagination {
 }
 
 // ReportsPage 处理 GET /user/reports。
-func (r *UserController) ReportsPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UserController) ReportsPage(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -662,7 +664,7 @@ func (r *UserController) ReportsPage(ctx goravelhttp.Context) goravelhttp.Respon
 }
 
 // InboxPage 处理 GET /user/inbox。
-func (r *UserController) InboxPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UserController) InboxPage(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -705,7 +707,7 @@ func (r *UserController) InboxPage(ctx goravelhttp.Context) goravelhttp.Response
 }
 
 // MessagePage 处理 GET /user/inbox/{id}。
-func (r *UserController) MessagePage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *UserController) MessagePage(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -740,7 +742,7 @@ func (r *UserController) MessagePage(ctx goravelhttp.Context) goravelhttp.Respon
 }
 
 // ruleAndLength 返回角色名规则与长度提示（供玩家/衣柜页面 extra 使用）。
-func ruleAndLength(ctx goravelhttp.Context) (string, string) {
+func ruleAndLength(ctx httpctx.Context) (string, string) {
 	_, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return "", ""
@@ -758,7 +760,7 @@ func ruleAndLength(ctx goravelhttp.Context) (string, string) {
 			map[string]string{"min": fmt.Sprint(min), "max": fmt.Sprint(max)})
 }
 
-func playerPageExtra(ctx goravelhttp.Context) template.JS {
+func playerPageExtra(ctx httpctx.Context) template.JS {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil || user == nil {
 		return ""
@@ -773,7 +775,7 @@ func playerPageExtra(ctx goravelhttp.Context) template.JS {
 	return template.JS(encoded)
 }
 
-func closetPageExtra(ctx goravelhttp.Context) template.JS {
+func closetPageExtra(ctx httpctx.Context) template.JS {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil || user == nil {
 		return ""

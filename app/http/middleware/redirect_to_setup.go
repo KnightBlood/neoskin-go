@@ -2,12 +2,12 @@ package middleware
 
 import (
 	"fmt"
-	nethttp "net/http"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/goravel/framework/contracts/http"
+	"go.laravel.com/web"
 
 	"neoskin/internal/runtime"
 	"neoskin/internal/update"
@@ -21,38 +21,30 @@ import (
 type RedirectToSetup struct{}
 
 // NewRedirectToSetup 返回全局中间件实例。
-func NewRedirectToSetup() http.Middleware {
-	return &RedirectToSetup{}
-}
+func NewRedirectToSetup() RedirectToSetup { return RedirectToSetup{} }
 
-func (m *RedirectToSetup) Handle(ctx http.Context) {
-	path := strings.TrimPrefix(ctx.Request().Path(), "/")
+// Handle 执行安装/升级判断。
+func (m RedirectToSetup) Handle(r *web.Request, next web.Next) *web.Response {
+	path := strings.TrimPrefix(r.URL.Path, "/")
 
 	if isSetupPath(path) || strings.HasPrefix(path, "__neoskin/") {
-		ctx.Request().Next()
-		return
+		return next(r)
 	}
 
 	if installed() {
-		if err := update.EnsureUpgraded(ctx.Request().Origin().Context()); err != nil {
+		if err := update.EnsureUpgraded(r.Context()); err != nil {
 			fmt.Fprintln(os.Stderr, "auto update skipped:", err)
 		}
-		ctx.Request().Next()
-		return
+
+		return next(r)
 	}
 
-	host := ctx.Request().Host()
+	host := r.Host
 	if host == "" {
 		host = "localhost"
 	}
-	// Goravel 的 Redirect 只有调用 Abort() 才会真正结束请求。
-	if err := ctx.Response().Redirect(nethttp.StatusFound, "http://"+host+"/setup").Abort(); err != nil {
-		fmt.Fprintln(os.Stderr, "redirect to setup failed:", err)
-	}
-}
 
-func (m *RedirectToSetup) Signature() string {
-	return "neoskin:redirect_to_setup"
+	return web.Redirect("http://" + host + "/setup").WithStatus(http.StatusFound)
 }
 
 // isSetupPath 等价于 `$request->is('setup*')`：按路径段匹配，setupx 不算。

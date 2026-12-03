@@ -5,7 +5,9 @@ import (
 	nethttp "net/http"
 	"strings"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/internal/db"
 	"neoskin/internal/minecraft"
@@ -26,7 +28,7 @@ func NewTextureController() *TextureController {
 }
 
 // PlayerJSON 处理 GET /{player}.json 与 GET /csl/{player}.json。
-func (r *TextureController) PlayerJSON(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *TextureController) PlayerJSON(ctx httpctx.Context) *web.Response {
 	raw := ctx.Request().Route("player")
 	if !strings.HasSuffix(raw, ".json") {
 		return ctx.Response().String(nethttp.StatusNotFound, "Not Found")
@@ -88,7 +90,7 @@ func (r *TextureController) PlayerJSON(ctx goravelhttp.Context) goravelhttp.Resp
 }
 
 // Texture 处理 GET /textures/{hash} 与 GET /csl/textures/{hash}。
-func (r *TextureController) Texture(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *TextureController) Texture(ctx httpctx.Context) *web.Response {
 	hash := ctx.Request().Route("hash")
 	store := storage.NewLocal(runtime.StorageRoot())
 	if !store.Exists(hash) {
@@ -107,7 +109,7 @@ func (r *TextureController) Texture(ctx goravelhttp.Context) goravelhttp.Respons
 }
 
 // Raw 处理 GET /raw/{tid}：按 tid 下载原始纹理。
-func (r *TextureController) Raw(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *TextureController) Raw(ctx httpctx.Context) *web.Response {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -139,7 +141,7 @@ func (r *TextureController) Raw(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // avatar 共用的头像响应：?size=、?3d；无纹理时返回默认头像。
-func avatarResponse(ctx goravelhttp.Context, texture *model.Texture) goravelhttp.Response {
+func avatarResponse(ctx httpctx.Context, texture *model.Texture) *web.Response {
 	size := ctx.Request().QueryInt("size", 100)
 	if size <= 0 {
 		size = 100
@@ -191,7 +193,7 @@ func (r *TextureController) textureByTid(conn *sql.DB, dialect *db.Dialect, tid 
 }
 
 // AvatarByTexture 处理 GET /avatar/{tid}。
-func (r *TextureController) AvatarByTexture(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *TextureController) AvatarByTexture(ctx httpctx.Context) *web.Response {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -207,7 +209,7 @@ func (r *TextureController) AvatarByTexture(ctx goravelhttp.Context) goravelhttp
 }
 
 // AvatarByHash 处理 GET /avatar/hash/{hash}。
-func (r *TextureController) AvatarByHash(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *TextureController) AvatarByHash(ctx httpctx.Context) *web.Response {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -223,7 +225,7 @@ func (r *TextureController) AvatarByHash(ctx goravelhttp.Context) goravelhttp.Re
 }
 
 // AvatarByPlayer 处理 GET /avatar/player/{name}。
-func (r *TextureController) AvatarByPlayer(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *TextureController) AvatarByPlayer(ctx httpctx.Context) *web.Response {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -244,7 +246,7 @@ func (r *TextureController) AvatarByPlayer(ctx goravelhttp.Context) goravelhttp.
 }
 
 // AvatarByUser 处理 GET /avatar/user/{uid}。
-func (r *TextureController) AvatarByUser(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *TextureController) AvatarByUser(ctx httpctx.Context) *web.Response {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -264,7 +266,7 @@ func (r *TextureController) AvatarByUser(ctx goravelhttp.Context) goravelhttp.Re
 }
 
 // Preview 处理 GET /preview/{texture}。
-func (r *TextureController) Preview(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *TextureController) Preview(ctx httpctx.Context) *web.Response {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -280,7 +282,7 @@ func (r *TextureController) Preview(ctx goravelhttp.Context) goravelhttp.Respons
 }
 
 // PreviewByHash 处理 GET /preview/hash/{hash}。
-func (r *TextureController) PreviewByHash(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *TextureController) PreviewByHash(ctx httpctx.Context) *web.Response {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -295,7 +297,7 @@ func (r *TextureController) PreviewByHash(ctx goravelhttp.Context) goravelhttp.R
 	return previewResponse(ctx, texture)
 }
 
-func previewResponse(ctx goravelhttp.Context, texture *model.Texture) goravelhttp.Response {
+func previewResponse(ctx httpctx.Context, texture *model.Texture) *web.Response {
 	store := textureStore()
 	if !store.Exists(texture.Hash) {
 		return ctx.Response().String(nethttp.StatusNotFound, "Not Found")
@@ -326,14 +328,14 @@ func previewResponse(ctx goravelhttp.Context, texture *model.Texture) goravelhtt
 }
 
 // imageContentType 与 PHP 的 ?png 语义一致：默认 webp，带 png 参数时输出 PNG。
-func imageContentType(ctx goravelhttp.Context) string {
+func imageContentType(ctx httpctx.Context) string {
 	if _, ok := ctx.Request().Queries()["png"]; ok {
 		return "image/png"
 	}
 	return "image/webp"
 }
 
-func encodeCanvas(ctx goravelhttp.Context, canvas *minecraft.Canvas) ([]byte, error) {
+func encodeCanvas(ctx httpctx.Context, canvas *minecraft.Canvas) ([]byte, error) {
 	if _, ok := ctx.Request().Queries()["png"]; ok {
 		return canvas.PNG()
 	}

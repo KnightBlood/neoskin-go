@@ -1,11 +1,11 @@
 package main
 
 import (
+	laravel "go.laravel.com"
+
 	"neoskin/bootstrap"
 )
 
 func main() {
-	app := bootstrap.Boot()
-
-	app.Start()
+	laravel.Run(bootstrap.Options())
 }

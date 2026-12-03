@@ -11,7 +11,9 @@ import (
 	"strings"
 	"time"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/app/facades"
 	localeMiddleware "neoskin/app/http/middleware"
@@ -44,20 +46,20 @@ func installed() bool {
 }
 
 // Show 处理 GET /setup。
-func (r *SetupController) Show(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *SetupController) Show(ctx httpctx.Context) *web.Response {
 	if installed() {
 		return lockedResponse(ctx)
 	}
 	return renderSetupPage(ctx, "setup_welcome", "setup.wizard.welcome.title", nil)
 }
 
-func lockedResponse(ctx goravelhttp.Context) goravelhttp.Response {
+func lockedResponse(ctx httpctx.Context) *web.Response {
 	// PHP `CheckInstallation`：已安装时渲染 setup.locked 视图（不是 JSON）。
 	return renderSetupPage(ctx, "setup_locked", "setup.locked.title", nil)
 }
 
 // Database 处理 ANY /setup/database。
-func (r *SetupController) Database(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *SetupController) Database(ctx httpctx.Context) *web.Response {
 	if installed() {
 		return lockedResponse(ctx)
 	}
@@ -82,14 +84,14 @@ func (r *SetupController) Database(ctx goravelhttp.Context) goravelhttp.Response
 	}
 	conn, _, err := openSetupConnection(values)
 	if err != nil {
-		return ctx.Response().Json(nethttp.StatusInternalServerError, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusInternalServerError, httpctx.Json{
 			"message": err.Error(),
 		})
 	}
 	_ = conn.Close()
 
 	if err := updateEnvFile(".env", values); err != nil {
-		return ctx.Response().Json(nethttp.StatusInternalServerError, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusInternalServerError, httpctx.Json{
 			"message": err.Error(),
 		})
 	}
@@ -97,7 +99,7 @@ func (r *SetupController) Database(ctx goravelhttp.Context) goravelhttp.Response
 }
 
 // Info 处理 GET /setup/info。
-func (r *SetupController) Info(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *SetupController) Info(ctx httpctx.Context) *web.Response {
 	if installed() {
 		return lockedResponse(ctx)
 	}
@@ -105,7 +107,7 @@ func (r *SetupController) Info(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // Finish 处理 POST /setup/finish。
-func (r *SetupController) Finish(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *SetupController) Finish(ctx httpctx.Context) *web.Response {
 	if installed() {
 		return lockedResponse(ctx)
 	}
@@ -139,19 +141,19 @@ func (r *SetupController) Finish(ctx goravelhttp.Context) goravelhttp.Response {
 
 	conn, dialect, err := openSetupConnection(envFileValues(".env"))
 	if err != nil {
-		return ctx.Response().Json(nethttp.StatusInternalServerError, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusInternalServerError, httpctx.Json{
 			"message": err.Error(),
 		})
 	}
 	defer conn.Close()
 
 	if _, err := oauth.RuntimeKeys(); err != nil {
-		return ctx.Response().Json(nethttp.StatusInternalServerError, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusInternalServerError, httpctx.Json{
 			"message": err.Error(),
 		})
 	}
 	if _, err := db.NewInstaller(conn, dialect).Install(context.Background()); err != nil {
-		return ctx.Response().Json(nethttp.StatusInternalServerError, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusInternalServerError, httpctx.Json{
 			"message": err.Error(),
 		})
 	}
@@ -163,7 +165,7 @@ func (r *SetupController) Finish(ctx goravelhttp.Context) goravelhttp.Response {
 
 	hashed, err := php.HashPassword(password, 0)
 	if err != nil {
-		return ctx.Response().Json(nethttp.StatusInternalServerError, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusInternalServerError, httpctx.Json{
 			"message": err.Error(),
 		})
 	}
@@ -171,7 +173,7 @@ func (r *SetupController) Finish(ctx goravelhttp.Context) goravelhttp.Response {
 	users := repo.NewUserRepository(conn, dialect)
 	uid, err := users.Insert(email, nickname, hashed, ctx.Request().Ip(), initialScore)
 	if err != nil {
-		return ctx.Response().Json(nethttp.StatusInternalServerError, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusInternalServerError, httpctx.Json{
 			"message": err.Error(),
 		})
 	}
@@ -180,18 +182,18 @@ func (r *SetupController) Finish(ctx goravelhttp.Context) goravelhttp.Response {
 		`UPDATE users SET permission = ?, verified = ?, last_sign_at = ? WHERE uid = ?`),
 		model.PermissionSuper, true, php.Format(yesterday), uid)
 	if err != nil {
-		return ctx.Response().Json(nethttp.StatusInternalServerError, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusInternalServerError, httpctx.Json{
 			"message": err.Error(),
 		})
 	}
 
 	if err := os.MkdirAll(filepath.Dir(lockPath()), 0o755); err != nil {
-		return ctx.Response().Json(nethttp.StatusInternalServerError, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusInternalServerError, httpctx.Json{
 			"message": err.Error(),
 		})
 	}
 	if err := os.WriteFile(lockPath(), []byte{}, 0o644); err != nil {
-		return ctx.Response().Json(nethttp.StatusInternalServerError, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusInternalServerError, httpctx.Json{
 			"message": err.Error(),
 		})
 	}
@@ -278,7 +280,7 @@ func updateEnvFile(path string, values map[string]string) error {
 	return os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o644)
 }
 
-func csrfToken(ctx goravelhttp.Context) string {
+func csrfToken(ctx httpctx.Context) string {
 	if session := ctx.Request().Session(); session != nil {
 		return session.Token()
 	}
@@ -286,8 +288,8 @@ func csrfToken(ctx goravelhttp.Context) string {
 }
 
 // renderSetupPage 渲染安装向导页面。
-func renderSetupPage(ctx goravelhttp.Context, page, titleKey string,
-	values map[string]string) goravelhttp.Response {
+func renderSetupPage(ctx httpctx.Context, page, titleKey string,
+	values map[string]string) *web.Response {
 	locale := localeMiddleware.LocaleOf(ctx)
 	translator := i18n.New(locale, nil)
 	data := view.SetupData{

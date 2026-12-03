@@ -10,7 +10,9 @@ import (
 	"strings"
 	"time"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	localeMiddleware "neoskin/app/http/middleware"
 	"neoskin/internal/i18n"
@@ -53,8 +55,8 @@ func buildAdminMenu(translator *i18n.Translator, current string) []view.MenuItem
 }
 
 // adminPage 构建管理端页面（admin.base）数据。
-func adminPageData(ctx goravelhttp.Context, titleKey string,
-	extra map[string]any) (*view.UserData, *i18n.Translator, goravelhttp.Response) {
+func adminPageData(ctx httpctx.Context, titleKey string,
+	extra map[string]any) (*view.UserData, *i18n.Translator, *web.Response) {
 	admin, conn, dialect, resp := requireAdminPage(ctx)
 	if resp != nil {
 		return nil, nil, resp
@@ -105,8 +107,8 @@ func adminPageData(ctx goravelhttp.Context, titleKey string,
 	return data, translator, nil
 }
 
-func renderAdminPage(ctx goravelhttp.Context, name string, data *view.UserData,
-	translator *i18n.Translator) goravelhttp.Response {
+func renderAdminPage(ctx httpctx.Context, name string, data *view.UserData,
+	translator *i18n.Translator) *web.Response {
 	body, err := view.Render(name, data, translator)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -115,7 +117,7 @@ func renderAdminPage(ctx goravelhttp.Context, name string, data *view.UserData,
 }
 
 // IndexPage 处理 GET /admin：仪表盘。
-func (r *AdminController) IndexPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminController) IndexPage(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, resp := requireAdminPage(ctx)
 	if resp != nil {
 		return resp
@@ -144,7 +146,7 @@ func (r *AdminController) IndexPage(ctx goravelhttp.Context) goravelhttp.Respons
 }
 
 // UsersPage 处理 GET /admin/users。
-func (r *AdminController) UsersPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminController) UsersPage(ctx httpctx.Context) *web.Response {
 	admin, _, _, resp := requireAdminPage(ctx)
 	if resp != nil {
 		return resp
@@ -159,7 +161,7 @@ func (r *AdminController) UsersPage(ctx goravelhttp.Context) goravelhttp.Respons
 }
 
 // PlayersPage 处理 GET /admin/players。
-func (r *AdminController) PlayersPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminController) PlayersPage(ctx httpctx.Context) *web.Response {
 	data, translator, resp := adminPageData(ctx, "general.player-manage", nil)
 	if resp != nil {
 		return resp
@@ -168,7 +170,7 @@ func (r *AdminController) PlayersPage(ctx goravelhttp.Context) goravelhttp.Respo
 }
 
 // ReportsPage 处理 GET /admin/reports。
-func (r *AdminController) ReportsPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminController) ReportsPage(ctx httpctx.Context) *web.Response {
 	data, translator, resp := adminPageData(ctx, "general.report-manage", nil)
 	if resp != nil {
 		return resp
@@ -177,7 +179,7 @@ func (r *AdminController) ReportsPage(ctx goravelhttp.Context) goravelhttp.Respo
 }
 
 // PluginsPage 处理 GET /admin/plugins/manage。
-func (r *AdminController) PluginsPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminController) PluginsPage(ctx httpctx.Context) *web.Response {
 	data, translator, resp := adminPageData(ctx, "general.plugin-manage", nil)
 	if resp != nil {
 		return resp
@@ -186,7 +188,7 @@ func (r *AdminController) PluginsPage(ctx goravelhttp.Context) goravelhttp.Respo
 }
 
 // MarketPage 处理 GET /admin/plugins/market。
-func (r *AdminController) MarketPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminController) MarketPage(ctx httpctx.Context) *web.Response {
 	data, translator, resp := adminPageData(ctx, "general.plugin-market", nil)
 	if resp != nil {
 		return resp
@@ -195,7 +197,7 @@ func (r *AdminController) MarketPage(ctx goravelhttp.Context) goravelhttp.Respon
 }
 
 // I18nPage 处理 GET /admin/i18n。
-func (r *AdminController) I18nPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminController) I18nPage(ctx httpctx.Context) *web.Response {
 	data, translator, resp := adminPageData(ctx, "general.i18n", nil)
 	if resp != nil {
 		return resp
@@ -205,7 +207,7 @@ func (r *AdminController) I18nPage(ctx goravelhttp.Context) goravelhttp.Response
 }
 
 // Index 处理 GET /admin（当前返回统计 JSON；模板后替换）。
-func (r *AdminController) Index(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminController) Index(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -218,8 +220,8 @@ func (r *AdminController) Index(ctx goravelhttp.Context) goravelhttp.Response {
 	textureCount, _ := textures.CountAll()
 	storage, _ := textures.SumSize()
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
-		"sum": goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
+		"sum": httpctx.Json{
 			"users": userCount, "players": playerCount, "textures": textureCount,
 			"storage": storage,
 		},
@@ -227,7 +229,7 @@ func (r *AdminController) Index(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // Dashboard 处理 GET /api/admin/dashboard（共享前端 P4）：统计数字。
-func (r *AdminController) Dashboard(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminController) Dashboard(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -243,14 +245,14 @@ func (r *AdminController) Dashboard(ctx goravelhttp.Context) goravelhttp.Respons
 	if storage > 1024 {
 		display = fmt.Sprintf("%.1fMB", float64(storage)/1024)
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"users": userCount, "players": playerCount, "textures": textureCount,
 		"storage": storage, "storageHuman": display,
 	})
 }
 
 // Chart 处理 GET /admin/chart：最近 31 天的注册/上传曲线。
-func (r *AdminController) Chart(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminController) Chart(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -278,7 +280,7 @@ func (r *AdminController) Chart(ctx goravelhttp.Context) goravelhttp.Response {
 		textureSeries = append(textureSeries, uploadCounts[key])
 	}
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"labels": []string{"User Registration", "Texture Uploads"},
 		"xAxis":  labels,
 		"data":   [][]int{userSeries, textureSeries},
@@ -286,26 +288,26 @@ func (r *AdminController) Chart(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // Status 处理 GET /admin/status。
-func (r *AdminController) Status(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *AdminController) Status(ctx httpctx.Context) *web.Response {
 	_, _, _, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
 	host, _ := os.Hostname()
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
-		"bs": goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
+		"bs": httpctx.Json{
 			"version": "6.0.11_patch",
 			"env":     envOr("APP_ENV", "production"),
 			"debug":   envOr("APP_DEBUG", "false"),
 			"commit":  "",
 			"laravel": "Goravel v1.18",
 		},
-		"server": goravelhttp.Json{
+		"server": httpctx.Json{
 			"php": runtime.Version(),
 			"web": "net/http",
 			"os":  fmt.Sprintf("%s %s %s", runtime.GOOS, runtime.GOARCH, host),
 		},
-		"db": goravelhttp.Json{
+		"db": httpctx.Json{
 			"type": envOr("DB_CONNECTION", "mysql"), "host": envOr("DB_HOST", "127.0.0.1"),
 			"port": envOr("DB_PORT", ""), "username": envOr("DB_USERNAME", ""),
 			"database": envOr("DB_DATABASE", ""), "prefix": envOr("DB_PREFIX", ""),

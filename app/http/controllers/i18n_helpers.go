@@ -3,7 +3,7 @@ package controllers
 import (
 	"sync"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
 
 	localeMiddleware "neoskin/app/http/middleware"
 	"neoskin/internal/i18n"
@@ -14,7 +14,7 @@ import (
 type translatorCtxKey struct{}
 
 // translatorFor 返回当前请求的翻译器（含 language_lines 覆盖），并按请求缓存。
-func translatorFor(ctx goravelhttp.Context) *i18n.Translator {
+func translatorFor(ctx httpctx.Context) *i18n.Translator {
 	if value := ctx.Value(translatorCtxKey{}); value != nil {
 		if translator, ok := value.(*i18n.Translator); ok {
 			return translator
@@ -31,7 +31,7 @@ func translatorFor(ctx goravelhttp.Context) *i18n.Translator {
 }
 
 // t 按 "group.key" 读取语言包，参数为 key/value 交替（如 "name", "Steve"）。
-func t(ctx goravelhttp.Context, key string, params ...string) string {
+func t(ctx httpctx.Context, key string, params ...string) string {
 	pairs := make(map[string]string, len(params)/2)
 	for index := 0; index+1 < len(params); index += 2 {
 		pairs[params[index]] = params[index+1]

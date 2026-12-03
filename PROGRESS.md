@@ -1,8 +1,24 @@
 # NeoSkinGo — 进度快照
 
 > 每次会话结束更新本文件，并在回复末尾给出「进度」一行。
-> 最后更新：2026-11-06。
+> 最后更新：2026-12-03（框架迁移：Goravel → laravel-go）。
 > 仓库：<https://github.com/KnightBlood/neoskin-go>
+
+## 0. 框架迁移（2026-12-03）
+
+框架从 **Goravel** 换成官方 **laravel-go (go.laravel.com)**，业务代码与数据层保持原样：
+
+| 项 | 状态 |
+| --- | --- |
+| 依赖与入口 | `go.mod` → `go.laravel.com`；`main.go` → `laravel.Run(bootstrap.Options())` |
+| 装配层 | 新增 `bootstrap/app.go`（Options / 驱动 / `Configure` / `Middleware` / `Commands`） |
+| 数据层 | `internal/db` + `internal/repo` **零改动**，仍用原生 SQL 与自研方言（含 sqlsrv） |
+| MSSQL | 预留：`db/sqlsrv` 注册 `sqlsrv/sqlserver/mssql` scheme，启动时给出「暂不支持」明确提示 |
+| HTTP 适配 | 新增 `app/http/httpctx`：把 Goravel `http.Context` 的输入/会话/响应 API 映射到 `*web.Request`/`*web.Response`，控制器仅改 import 与签名 |
+| 中间件 | `locale` / `scope` / `throttle` / `redirect_to_setup` 重写为 laravel-go `Handle(r, next)`；CSRF 排除 `api` |
+| 路由 | `routes/web.go` 迁到 `routing.Router`（`:id` → `{id}`，`*path` → `{path...}`）；两处 ServeMux 冲突已合并处理 |
+| CLI | 新增 `neoskin:install` 命令（建表，幂等），E2E 用它替代 `artisan neoskin:install` |
+| 验证 | `go build` / `go vet` / `go test ./...` 全绿；E2E 通过；登录→会话→受保护接口→语言切换实测通过 |
 
 ## 1. 总览
 

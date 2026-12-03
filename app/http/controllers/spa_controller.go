@@ -10,7 +10,9 @@ import (
 	"strconv"
 	"strings"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	"neoskin/app/facades"
 	localeMiddleware "neoskin/app/http/middleware"
@@ -40,7 +42,7 @@ type SPAController struct{}
 func NewSPAController() *SPAController { return &SPAController{} }
 
 // bootstrapPayload 组装 GET /api/bootstrap 与壳注入共用的数据。
-func bootstrapPayload(ctx goravelhttp.Context, mode string) map[string]any {
+func bootstrapPayload(ctx httpctx.Context, mode string) map[string]any {
 	locale := localeMiddleware.LocaleOf(ctx)
 	conn, dialect, err := runtime.Connection()
 	options := service.NewOption(conn, dialect)
@@ -51,7 +53,7 @@ func bootstrapPayload(ctx goravelhttp.Context, mode string) map[string]any {
 	siteName := localizedOption(options, "site_name", locale, "NeoSkin")
 	var user any
 	if conn != nil {
-		if current, err := auth.CurrentUser(ctx, repo.NewUserRepository(conn, dialect)); err == nil && current != nil {
+		if current, _, err := auth.CurrentUser(ctx.Raw(), repo.NewUserRepository(conn, dialect)); err == nil && current != nil {
 			user = bootstrapUser(current)
 		}
 	}
@@ -179,18 +181,18 @@ func bootstrapPlugins(mode string) map[string]any {
 }
 
 // Bootstrap 处理 GET /api/bootstrap。
-func (r *SPAController) Bootstrap(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *SPAController) Bootstrap(ctx httpctx.Context) *web.Response {
 	mode := strings.TrimSpace(ctx.Request().Input("mode"))
 	if mode != "site" && mode != "admin" {
 		mode = "site"
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": "ok", "data": bootstrapPayload(ctx, mode),
 	})
 }
 
 // Shell 处理 GET /app-next/{mode}/*：静态文件直出，其余回退 index.html 并注入 bootstrap。
-func (r *SPAController) Shell(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *SPAController) Shell(ctx httpctx.Context) *web.Response {
 	mode := ctx.Request().Route("mode")
 	if mode != "site" && mode != "admin" {
 		return ctx.Response().String(nethttp.StatusNotFound, "Not Found")
@@ -229,7 +231,7 @@ func (r *SPAController) Shell(ctx goravelhttp.Context) goravelhttp.Response {
 	return r.shell(ctx, mode, index)
 }
 
-func (r *SPAController) shell(ctx goravelhttp.Context, mode, index string) goravelhttp.Response {
+func (r *SPAController) shell(ctx httpctx.Context, mode, index string) *web.Response {
 	raw, err := os.ReadFile(index)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())

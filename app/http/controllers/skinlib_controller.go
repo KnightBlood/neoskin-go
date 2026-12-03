@@ -11,7 +11,9 @@ import (
 	"os"
 	"strings"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	localeMiddleware "neoskin/app/http/middleware"
 	"neoskin/internal/auth"
@@ -65,7 +67,7 @@ type libraryRowJSON struct {
 }
 
 // Library 处理 GET /skinlib/list。
-func (r *SkinlibController) Library(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *SkinlibController) Library(ctx httpctx.Context) *web.Response {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -119,7 +121,7 @@ func (r *SkinlibController) Library(ctx goravelhttp.Context) goravelhttp.Respons
 		to = offset + len(data)
 	}
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"current_page":   page,
 		"data":           data,
 		"first_page_url": pageURL(path, 1),
@@ -137,7 +139,7 @@ func (r *SkinlibController) Library(ctx goravelhttp.Context) goravelhttp.Respons
 }
 
 // Info 处理 GET /skinlib/info/{texture}、/texture/{texture}。
-func (r *SkinlibController) Info(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *SkinlibController) Info(ctx httpctx.Context) *web.Response {
 	texture, user, conn, dialect, resp := r.textureForView(ctx)
 	if resp != nil {
 		return resp
@@ -153,13 +155,13 @@ func (r *SkinlibController) Info(ctx goravelhttp.Context) goravelhttp.Response {
 }
 
 // Show 处理 GET /skinlib/show/{texture}（当前返回详情 JSON，模板后替换）。
-func (r *SkinlibController) Show(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *SkinlibController) Show(ctx httpctx.Context) *web.Response {
 	return r.Info(ctx)
 }
 
 // skinlibShell 构建皮肤库页面公共数据（顶部导航 + 页脚）。
-func (r *SkinlibController) skinlibShell(ctx goravelhttp.Context, titleKey string,
-	extra map[string]any) (*view.SkinlibData, *i18n.Translator, goravelhttp.Response) {
+func (r *SkinlibController) skinlibShell(ctx httpctx.Context, titleKey string,
+	extra map[string]any) (*view.SkinlibData, *i18n.Translator, *web.Response) {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -172,7 +174,7 @@ func (r *SkinlibController) skinlibShell(ctx goravelhttp.Context, titleKey strin
 	if navbarColor == "" {
 		navbarColor = "cyan"
 	}
-	user, _ := auth.CurrentUser(ctx, repo.NewUserRepository(conn, dialect))
+	user, _, _ := auth.CurrentUser(ctx.Raw(), repo.NewUserRepository(conn, dialect))
 
 	extraJSON, _ := json.Marshal(extra)
 	data := &view.SkinlibData{
@@ -197,8 +199,8 @@ func (r *SkinlibController) skinlibShell(ctx goravelhttp.Context, titleKey strin
 	return data, translator, nil
 }
 
-func renderSkinlibPage(ctx goravelhttp.Context, name string, data *view.SkinlibData,
-	translator *i18n.Translator) goravelhttp.Response {
+func renderSkinlibPage(ctx httpctx.Context, name string, data *view.SkinlibData,
+	translator *i18n.Translator) *web.Response {
 	body, err := view.Render(name, data, translator)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -207,7 +209,7 @@ func renderSkinlibPage(ctx goravelhttp.Context, name string, data *view.SkinlibD
 }
 
 // IndexPage 处理 GET /skinlib（浏览页，数据由前端调用 /skinlib/list）。
-func (r *SkinlibController) IndexPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *SkinlibController) IndexPage(ctx httpctx.Context) *web.Response {
 	user, _, _, _ := currentUser(ctx)
 	uid := 0
 	if user != nil {
@@ -222,7 +224,7 @@ func (r *SkinlibController) IndexPage(ctx goravelhttp.Context) goravelhttp.Respo
 }
 
 // ShowPage 处理 GET /skinlib/show/{texture}。
-func (r *SkinlibController) ShowPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *SkinlibController) ShowPage(ctx httpctx.Context) *web.Response {
 	conn, dialect, err := runtime.Connection()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -255,7 +257,7 @@ func (r *SkinlibController) ShowPage(ctx goravelhttp.Context) goravelhttp.Respon
 }
 
 // UploadPage 处理 GET /skinlib/upload（需要登录且邮箱已验证）。
-func (r *SkinlibController) UploadPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *SkinlibController) UploadPage(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -293,7 +295,7 @@ func (r *SkinlibController) UploadPage(ctx goravelhttp.Context) goravelhttp.Resp
 	}
 	return renderSkinlibPage(ctx, "skinlib_upload", data, translator)
 } // Delete 处理 DELETE /texture/{texture}。
-func (r *SkinlibController) Delete(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *SkinlibController) Delete(ctx httpctx.Context) *web.Response {
 	texture, user, conn, dialect, resp := r.textureForManage(ctx)
 	if resp != nil {
 		return resp
@@ -310,13 +312,13 @@ func (r *SkinlibController) Delete(ctx goravelhttp.Context) goravelhttp.Response
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "skinlib.delete.success"),
 	})
 }
 
 // Privacy 处理 PUT /texture/{texture}/privacy。
-func (r *SkinlibController) Privacy(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *SkinlibController) Privacy(ctx httpctx.Context) *web.Response {
 	texture, _, conn, dialect, resp := r.textureForManage(ctx)
 	if resp != nil {
 		return resp
@@ -339,16 +341,16 @@ func (r *SkinlibController) Privacy(ctx goravelhttp.Context) goravelhttp.Respons
 		}
 	}
 	if uploader.Score+diff < 0 {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "skinlib.upload.lack-score"),
 		})
 	}
 
 	if !texture.Public {
 		if duplicated, _ := textures.FindByHash(texture.Hash); duplicated != nil && duplicated.Public {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 2, "message": t(ctx, "skinlib.upload.repeated"),
-				"data": goravelhttp.Json{"tid": duplicated.Tid},
+				"data": httpctx.Json{"tid": duplicated.Tid},
 			})
 		}
 	}
@@ -364,13 +366,13 @@ func (r *SkinlibController) Privacy(ctx goravelhttp.Context) goravelhttp.Respons
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "skinlib.privacy.success", "privacy", privacyLabel),
 	})
 }
 
 // Rename 处理 PUT /texture/{texture}/name。
-func (r *SkinlibController) Rename(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *SkinlibController) Rename(ctx httpctx.Context) *web.Response {
 	texture, _, conn, dialect, resp := r.textureForManage(ctx)
 	if resp != nil {
 		return resp
@@ -382,13 +384,13 @@ func (r *SkinlibController) Rename(ctx goravelhttp.Context) goravelhttp.Response
 	if err := repo.NewTextureRepository(conn, dialect).UpdateName(texture.Tid, name); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "skinlib.rename.success", "name", name),
 	})
 }
 
 // Type 处理 PUT /texture/{texture}/type。
-func (r *SkinlibController) Type(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *SkinlibController) Type(ctx httpctx.Context) *web.Response {
 	texture, _, conn, dialect, resp := r.textureForManage(ctx)
 	if resp != nil {
 		return resp
@@ -402,13 +404,13 @@ func (r *SkinlibController) Type(ctx goravelhttp.Context) goravelhttp.Response {
 	if err := repo.NewTextureRepository(conn, dialect).UpdateType(texture.Tid, textureType); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "skinlib.model.success", "model", textureType),
 	})
 }
 
-func (r *SkinlibController) textureForView(ctx goravelhttp.Context) (*model.Texture,
-	*model.User, *sql.DB, *db.Dialect, goravelhttp.Response) {
+func (r *SkinlibController) textureForView(ctx httpctx.Context) (*model.Texture,
+	*model.User, *sql.DB, *db.Dialect, *web.Response) {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return nil, nil, nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -424,34 +426,34 @@ func (r *SkinlibController) textureForView(ctx goravelhttp.Context) (*model.Text
 	return texture, user, conn, dialect, nil
 }
 
-func (r *SkinlibController) textureForManage(ctx goravelhttp.Context) (*model.Texture,
-	*model.User, *sql.DB, *db.Dialect, goravelhttp.Response) {
+func (r *SkinlibController) textureForManage(ctx httpctx.Context) (*model.Texture,
+	*model.User, *sql.DB, *db.Dialect, *web.Response) {
 	texture, user, conn, dialect, resp := r.textureForView(ctx)
 	if resp != nil {
 		return nil, nil, nil, nil, resp
 	}
 	if user == nil {
 		return nil, nil, nil, nil, ctx.Response().Json(nethttp.StatusUnauthorized,
-			goravelhttp.Json{"message": "Unauthenticated."})
+			httpctx.Json{"message": "Unauthenticated."})
 	}
 	if denied := requireVerified(ctx, user, service.NewOption(conn, dialect)); denied != nil {
 		return nil, nil, nil, nil, denied
 	}
 	if user.UID != texture.Uploader && !user.IsAdmin() {
 		return nil, nil, nil, nil, ctx.Response().Json(nethttp.StatusForbidden,
-			goravelhttp.Json{"code": 1, "message": t(ctx, "skinlib.no-permission")})
+			httpctx.Json{"code": 1, "message": t(ctx, "skinlib.no-permission")})
 	}
 	return texture, user, conn, dialect, nil
 }
 
 // Upload 处理 POST /texture（multipart：file/name/type/public）。
-func (r *SkinlibController) Upload(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *SkinlibController) Upload(ctx httpctx.Context) *web.Response {
 	user, conn, dialect, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return ctx.Response().Json(nethttp.StatusUnauthorized, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"message": "Unauthenticated.",
 		})
 	}
@@ -486,7 +488,7 @@ func (r *SkinlibController) Upload(ctx goravelhttp.Context) goravelhttp.Response
 	options := service.NewOption(conn, dialect)
 	maxSize := options.Int("max_upload_file_size", 1024) * 1024
 	if maxSize > 0 && len(data) > maxSize {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": fmt.Sprintf("File is too large (max %d KB).", maxSize/1024),
 		})
 	}
@@ -499,25 +501,25 @@ func (r *SkinlibController) Upload(ctx goravelhttp.Context) goravelhttp.Response
 	height := image.Bounds().Dy()
 	maxWidth := options.Int("max_texture_width", 8192)
 	if width > maxWidth {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code":    1,
 			"message": t(ctx, "skinlib.upload.too-wide", "width", fmt.Sprint(width), "maxWidth", fmt.Sprint(maxWidth)),
 		})
 	}
 	if width%64 != 0 || height%32 != 0 {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "skinlib.upload.invalid-size", "type", textureType, "width", fmt.Sprint(width), "height", fmt.Sprint(height)),
 		})
 	}
 	ratio := float64(width) / float64(height)
 	if textureType == "cape" {
 		if ratio != 2 {
-			return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "skinlib.upload.invalid-size", "type", textureType, "width", fmt.Sprint(width), "height", fmt.Sprint(height)),
 			})
 		}
 	} else if (ratio != 2 && ratio != 1) || (textureType == "alex" && ratio == 2) {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "skinlib.upload.invalid-size", "type", textureType, "width", fmt.Sprint(width), "height", fmt.Sprint(height)),
 		})
 	}
@@ -531,9 +533,9 @@ func (r *SkinlibController) Upload(ctx goravelhttp.Context) goravelhttp.Response
 
 	textures := repo.NewTextureRepository(conn, dialect)
 	if duplicated, _ := textures.FindPublicOrMine(hash, user.UID); duplicated != nil {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 2, "message": t(ctx, "skinlib.upload.repeated"),
-			"data": goravelhttp.Json{"tid": duplicated.Tid},
+			"data": httpctx.Json{"tid": duplicated.Tid},
 		})
 	}
 
@@ -549,7 +551,7 @@ func (r *SkinlibController) Upload(ctx goravelhttp.Context) goravelhttp.Response
 	cost += options.Int("score_per_closet_item", 0)
 	cost -= options.Int("score_award_per_texture", 0)
 	if user.Score < cost {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "skinlib.upload.lack-score"),
 		})
 	}
@@ -571,8 +573,8 @@ func (r *SkinlibController) Upload(ctx goravelhttp.Context) goravelhttp.Response
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "skinlib.upload.success", "name", name),
-		"data": goravelhttp.Json{"tid": tid},
+		"data": httpctx.Json{"tid": tid},
 	})
 }

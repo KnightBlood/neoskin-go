@@ -10,7 +10,9 @@ import (
 	"strconv"
 	"strings"
 
-	goravelhttp "github.com/goravel/framework/contracts/http"
+	httpctx "neoskin/app/http/httpctx"
+
+	"go.laravel.com/web"
 
 	localeMiddleware "neoskin/app/http/middleware"
 	"neoskin/internal/db"
@@ -26,7 +28,7 @@ func NewCommunicationsController() *CommunicationsController {
 }
 
 // Index 处理 GET /admin/communications（当前返回消息分页 JSON）。
-func (r *CommunicationsController) Index(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *CommunicationsController) Index(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -45,9 +47,9 @@ func (r *CommunicationsController) Index(ctx goravelhttp.Context) goravelhttp.Re
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	data := make([]goravelhttp.Json, 0, len(rows))
+	data := make([]httpctx.Json, 0, len(rows))
 	for _, row := range rows {
-		data = append(data, goravelhttp.Json{
+		data = append(data, httpctx.Json{
 			"id": row.ID, "title": row.Title, "kind": row.Kind, "status": row.Status,
 			"read_count":     communications.ReadCount(row.ID),
 			"delivery_count": communications.DeliveryCount(row.ID),
@@ -58,7 +60,7 @@ func (r *CommunicationsController) Index(ctx goravelhttp.Context) goravelhttp.Re
 }
 
 // Editor 处理 GET /api/admin/communications/{communication}：编辑器初始数据。
-func (r *CommunicationsController) Editor(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *CommunicationsController) Editor(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -87,10 +89,10 @@ func (r *CommunicationsController) Editor(ctx goravelhttp.Context) goravelhttp.R
 	if receiver == "" {
 		receiver = "all"
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"id": row.ID, "title": row.Title, "kind": row.Kind, "status": row.Status,
 		"locale": row.Locale, "editor": editor, "source": row.Source, "blocks": blocks,
-		"audience": goravelhttp.Json{
+		"audience": httpctx.Json{
 			"receiver": receiver,
 			"uid":      audience["uid"],
 			"email":    audience["email"],
@@ -99,7 +101,7 @@ func (r *CommunicationsController) Editor(ctx goravelhttp.Context) goravelhttp.R
 }
 
 // CommunicationsPage 处理 GET /admin/communications（历史列表页）。
-func (r *CommunicationsController) CommunicationsPage(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *CommunicationsController) CommunicationsPage(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, resp := requireAdminPage(ctx)
 	if resp != nil {
 		return resp
@@ -218,7 +220,7 @@ func (r *CommunicationsController) CommunicationsPage(ctx goravelhttp.Context) g
 }
 
 // Store 处理 POST /admin/communications。
-func (r *CommunicationsController) Store(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *CommunicationsController) Store(ctx httpctx.Context) *web.Response {
 	admin, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -252,7 +254,7 @@ func (r *CommunicationsController) Store(ctx goravelhttp.Context) goravelhttp.Re
 }
 
 // Update 处理 PUT /admin/communications/{communication}。
-func (r *CommunicationsController) Update(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *CommunicationsController) Update(ctx httpctx.Context) *web.Response {
 	admin, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -285,7 +287,7 @@ func (r *CommunicationsController) Update(ctx goravelhttp.Context) goravelhttp.R
 }
 
 // Withdraw 处理 POST /admin/communications/{communication}/withdraw。
-func (r *CommunicationsController) Withdraw(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *CommunicationsController) Withdraw(ctx httpctx.Context) *web.Response {
 	_, conn, dialect, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -295,7 +297,7 @@ func (r *CommunicationsController) Withdraw(ctx goravelhttp.Context) goravelhttp
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if ctx.Request().Header("X-Neoskin-Spa") != "" {
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 0, "message": "内容已撤回。",
 		})
 	}
@@ -304,7 +306,7 @@ func (r *CommunicationsController) Withdraw(ctx goravelhttp.Context) goravelhttp
 }
 
 // Preview 处理 POST /admin/communications/preview。
-func (r *CommunicationsController) Preview(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *CommunicationsController) Preview(ctx httpctx.Context) *web.Response {
 	_, _, _, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
@@ -313,29 +315,29 @@ func (r *CommunicationsController) Preview(ctx goravelhttp.Context) goravelhttp.
 	_ = title
 	source := ctx.Request().Input("source")
 	blocksJSON := ctx.Request().Input("blocks_json")
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"html": renderCommunication(source, blocksJSON),
 	})
 }
 
 // Import 处理 POST /admin/communications/import。
-func (r *CommunicationsController) Import(ctx goravelhttp.Context) goravelhttp.Response {
+func (r *CommunicationsController) Import(ctx httpctx.Context) *web.Response {
 	_, _, _, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
 	source := strings.TrimSpace(ctx.Request().Input("source"))
-	blocks := []goravelhttp.Json{}
+	blocks := []httpctx.Json{}
 	for _, paragraph := range strings.Split(source, "\n\n") {
 		paragraph = strings.TrimSpace(paragraph)
 		if paragraph != "" {
-			blocks = append(blocks, goravelhttp.Json{"type": "text", "content": paragraph})
+			blocks = append(blocks, httpctx.Json{"type": "text", "content": paragraph})
 		}
 	}
-	return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{"blocks": blocks})
+	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"blocks": blocks})
 }
 
-func buildCommunication(ctx goravelhttp.Context) (repo.CommunicationRow, map[string][]string) {
+func buildCommunication(ctx httpctx.Context) (repo.CommunicationRow, map[string][]string) {
 	title := strings.TrimSpace(ctx.Request().Input("title"))
 	kind := ctx.Request().Input("kind")
 	editor := ctx.Request().Input("editor")
@@ -424,23 +426,23 @@ func deliver(conn *sql.DB, dialect *db.Dialect, row repo.CommunicationRow) {
 	}
 }
 
-func communicationSaved(ctx goravelhttp.Context, row repo.CommunicationRow,
-	announcement bool) goravelhttp.Response {
+func communicationSaved(ctx httpctx.Context, row repo.CommunicationRow,
+	announcement bool) *web.Response {
 	if ctx.Request().Header("X-Neoskin-Spa") != "" {
 		message := "内容已保存。"
 		if row.Status == repo.CommunicationPublished {
 			message = "内容已发布。"
 		}
-		return ctx.Response().Json(nethttp.StatusOK, goravelhttp.Json{
+		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 0, "message": message,
-			"data": goravelhttp.Json{"id": row.ID, "status": row.Status},
+			"data": httpctx.Json{"id": row.ID, "status": row.Status},
 		})
 	}
 	return redirectCommunication(ctx, row, announcement)
 }
 
-func redirectCommunication(ctx goravelhttp.Context, row repo.CommunicationRow,
-	announcement bool) goravelhttp.Response {
+func redirectCommunication(ctx httpctx.Context, row repo.CommunicationRow,
+	announcement bool) *web.Response {
 	if session := ctx.Request().Session(); session != nil {
 		session.Put("communication_notice", "内容已发布。")
 		if row.Status == repo.CommunicationDraft {
