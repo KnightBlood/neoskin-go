@@ -31,7 +31,23 @@ jobs:
           cache: true
       - run: go build ./...
       - run: go vet ./...
-      - run: go test ./... -count=1
+      - name: Test
+        shell: bash
+        run: |
+          set -o pipefail
+          go test ./... -count=1 2>&1 | tee go-test.log
+      # 失败时把现场写进 annotation：没有日志下载权限也能从 check-runs API 读到。
+      - name: Surface test failures
+        if: failure()
+        shell: bash
+        run: |
+          awk '/^(--- FAIL|panic:|FAIL[[:space:]]|FAIL$)/{c=20} c>0{print; c--}' go-test.log \
+            | head -150 | while IFS= read -r line; do
+                esc=${line//%/%%}
+                echo "::error title=go-test::${esc}"
+              done
+          echo "----- last 80 lines -----"
+          tail -80 go-test.log
 
   platform:
     name: Platform (${{ matrix.os }} / ${{ matrix.arch }})
