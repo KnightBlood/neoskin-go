@@ -8,7 +8,7 @@
 Laravel Go（`go.laravel.com`）实现的 **NeoSkin** 后端（Minecraft 皮肤托管平台），迁移自 `blessing-skin-server-Laravel13`（6.0.11_patch）。
 
 > **当前状态：迁移完成（2026-12-04 校准）。**
-> 框架已从 Goravel 换成官方 `go.laravel.com v0.1.1`，Goravel/GORM 依赖与代码全部移除。
+> 框架已从 Goravel 换成官方 `go.laravel.com v0.2.0`，Goravel/GORM 依赖与代码全部移除。
 > 已实现认证/找回/邮箱验证、OAuth2、用户中心、皮肤库、管理端全部页面、安装向导、
 > 在线更新与四库矩阵；CI 五个 job 全绿。
 > 具体剩余项以 [PROGRESS.md](./PROGRESS.md)、[ACCEPTANCE.md](./ACCEPTANCE.md) 为准。
@@ -16,7 +16,7 @@ Laravel Go（`go.laravel.com`）实现的 **NeoSkin** 后端（Minecraft 皮肤�
 ## 技术栈
 
 - **语言**：Go 1.27（`go.mod`）
-- **框架**：`go.laravel.com v0.1.1`（Laravel 风格：路由、中间件、会话、CSRF、校验、迁移、控制台）
+- **框架**：`go.laravel.com v0.2.0`（Laravel 风格：路由、中间件、会话、CSRF、校验、迁移、控制台）
 - **数据访问**：`database/sql` + 各驱动（`go-sql-driver/mysql`、`jackc/pgx/v5`、`ncruces/go-sqlite3`），
   查询层在 `internal/repo`，建表在 `internal/db/schema.go`
 - **数据库**：SQLite / MySQL / MariaDB / PostgreSQL / SQL Server。

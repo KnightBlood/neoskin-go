@@ -1,7 +1,7 @@
 # 验收清单（NeoSkinGo）
 
 > 对照 `AGENTS.md` / `MIGRATION.md` 的硬约束。最后更新：2026-12-04。
-> 框架：`go.laravel.com` v0.1.1（原 Goravel 实现已全部移除）
+> 框架：`go.laravel.com` v0.2.0（原 Goravel 实现已全部移除）
 
 ## 1. HTTP 契约
 

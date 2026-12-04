@@ -6,7 +6,7 @@
 
 ## 0. 框架迁移（2026-12-03 ~ 12-04，已完成）
 
-框架从 **Goravel** 换成官方 **laravel-go (go.laravel.com v0.1.1)**，业务代码与数据层保持原样：
+框架从 **Goravel** 换成官方 **laravel-go (go.laravel.com v0.2.0)**，业务代码与数据层保持原样：
 
 | 项 | 状态 |
 | --- | --- |
@@ -39,7 +39,7 @@
 
 | 阶段 | 进度 | 说明 |
 | --- | --- | --- |
-| Phase 0 骨架 | 100% | laravel-go v0.1.1、bootstrap 装配、routes、health |
+| Phase 0 骨架 | 100% | laravel-go v0.2.0、bootstrap 装配、routes、health |
 | Phase 0.5 数据库矩阵 | 100% | 17 表安装器、五库矩阵（本地 + CI 常态） |
 | Phase 1 数据层/模型 | 80% | 全部业务表 + OAuth + Option；更新包元数据走文件系统 |
 | Phase 2 认证/授权 | 100% | 登录/注册/验证码/登出、OAuth2 全端点、Bearer + scope、找回/重置/验证/绑定、`NEOSKIN_APP_KEY` 签名 URL、locale 检测 |
@@ -417,3 +417,8 @@
   `go run . <cmd>`，文档同步：`neoskin:install` 用 `go run . neoskin:install`。
 - **文档**：README / AGENTS / ACCEPTANCE / DEPLOYMENT / DB-MATRIX / PROGRESS 按 laravel-go
   现状重写；`MIGRATION.md` / `PORT-NOTES.md` 加历史存档说明；`.env.example` 去掉「Goravel 要求」措辞。
+
+### 2026-12-04（框架升级：go.laravel.com v0.1.1 → v0.2.0）
+
+- `go get go.laravel.com@v0.2.0`，`go build` / `go vet` 一次通过——源码级兼容，零改动。
+- 验证：`go test ./... -count=1` 全部包通过（含 tests/e2e 37s、tests/browser）。

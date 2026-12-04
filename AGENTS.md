@@ -8,7 +8,7 @@
 
 ## 1. 目标与基线
 
-- **目标**：将 `blessing-skin-server-Laravel13`（6.0.11_patch）完整迁移到 Go 1.27 + `go.laravel.com` v0.1.1。
+- **目标**：将 `blessing-skin-server-Laravel13`（6.0.11_patch）完整迁移到 Go 1.27 + `go.laravel.com` v0.2.0。
 - **基线**：`D:\WORKspace\NeoSkin\blessing-skin-server-Laravel13`（只读参考，禁止修改）。
 - **当前版本**：迁移完成（2026-12-04）。Goravel/GORM 依赖与代码全部移除，框架换成官方 `go.laravel.com`；
   实际进度、剩余项与已知限制以 `PROGRESS.md` / `ACCEPTANCE.md` 为准。
@@ -35,7 +35,7 @@
 | 组件 | 版本 |
 | --- | --- |
 | Go | 1.27（`go.mod`） |
-| 框架 | `go.laravel.com` v0.1.1 |
+| 框架 | `go.laravel.com` v0.2.0 |
 | 数据访问 | `database/sql` + 驱动（mysql / pgx / sqlite3 / go-mssqldb），查询层 `internal/repo`，DDL `internal/db/schema.go` |
 | 数据库 | SQLite / MySQL / MariaDB / PostgreSQL / SQL Server（业务数据层五方言全支持；框架驱动 `db/sqlsrv` 为占位） |
 | 模板 | Go `html/template`（`internal/view`） |

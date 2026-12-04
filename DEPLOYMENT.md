@@ -1,7 +1,7 @@
 # 部署与升级（NeoSkinGo）
 
 > 最后更新：2026-12-04
-> 框架：`go.laravel.com` v0.1.1
+> 框架：`go.laravel.com` v0.2.0
 
 ## 1. 环境要求
 
