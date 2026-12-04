@@ -187,7 +187,9 @@ PostgreSQL 5433 / WiltonDB 1433，设置对应 `DB_*` 后运行矩阵测试。
 
 ```bash
 go build ./... && go vet ./... && go test ./... -count=1
-go test ./tests/e2e/ -run TestHTTPEndToEnd -v   # 端到端（会自动起进程 + 建库）
+go test ./tests/e2e -run TestHTTPEndToEnd -v          # 端到端（自动起进程 + 建库）
+go test ./tests/e2e -run TestSecurityFlows -v         # CSRF / 会话轮换 / 越权
+NEOSKIN_BROWSER_E2E=1 go test ./tests/browser -v      # Playwright（需 public/app 与 npm install）
 ```
 
 CI（`.github/workflows/ci.yml`）五个 job：
