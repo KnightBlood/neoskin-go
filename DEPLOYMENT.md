@@ -1,12 +1,14 @@
 # 部署与升级（NeoSkinGo）
 
-> 最后更新：2026-11-06
+> 最后更新：2026-12-04
+> 框架：`go.laravel.com` v0.1.1
 
 ## 1. 环境要求
 
-- Go **1.26+**（构建用；运行只需二进制）
+- Go **1.27+**（构建用；运行只需二进制）
 - 数据库：SQLite / MySQL / MariaDB / PostgreSQL / SQL Server
-- 可选：memcached/redis（Goravel 缓存）、SMTP
+  （业务数据层五方言全支持；走框架 ORM 的路径目前只覆盖前四种）
+- 可选：SMTP（找回密码 / 邮箱验证）
 
 ## 2. 构建
 
@@ -25,10 +27,10 @@ Windows：`go build -o neoskin.exe .`
 ```ini
 APP_NAME=NeoSkin
 APP_ENV=production
-APP_KEY=<32 个可打印字符>       # Goravel 内部使用
+APP_KEY=<32 个可打印字符>       # laravel-go 内部使用
 APP_URL=https://skin.example.com
 APP_HOST=127.0.0.1
-APP_PORT=3000
+APP_PORT=3000                  # 也接受 SERVER_PORT（优先）
 HTTP_REQUEST_TIMEOUT=30
 
 DB_CONNECTION=mysql            # sqlite/mysql/mariadb/pgsql/sqlsrv
@@ -56,12 +58,14 @@ MAIL_FROM_NAME=NeoSkin
 ## 4. 建表
 
 ```sh
-./neoskin artisan neoskin:install
+./neoskin neoskin:install
+# 源码目录里： go run . neoskin:install
 ```
 
 - 幂等，创建 16 张业务表 + `migrations`（共 17 张）。
 - 可指向已有 PHP 数据库：表结构兼容，存量用户/玩家/纹理可直接读取。
-- SQL Server/Babelfish 请使用该命令，不要使用 Goravel `migrate:fresh`。
+- 也可以 `./neoskin migrate` 走框架迁移；SQL Server 建议用 `neoskin:install`
+  （业务数据层的自家方言实现），不要用 `migrate:fresh`。
 
 ## 5. 前端资源
 
@@ -76,7 +80,7 @@ powershell -ExecutionPolicy Bypass -File scripts\copy-frontend.ps1 `
 ## 6. 启动
 
 ```sh
-./neoskin
+./neoskin serve
 ```
 
 - 健康检查：`GET /__neoskin/health` → `ok`
@@ -91,7 +95,7 @@ After=network.target mysql.service
 
 [Service]
 WorkingDirectory=/opt/neoskin
-ExecStart=/opt/neoskin/neoskin
+ExecStart=/opt/neoskin/neoskin serve
 Restart=always
 EnvironmentFile=/opt/neoskin/.env
 
@@ -150,14 +154,17 @@ server {
 ## 11. 从 PHP 版迁移
 
 1. 停 PHP 站点写入，备份数据库与 `storage/`。
-2. 将 Go 部署指向同一数据库，执行 `neoskin artisan neoskin:install`（不会破坏数据）。
+2. 将 Go 部署指向同一数据库，执行 `neoskin neoskin:install`（不会破坏数据）。
 3. 复制纹理目录到 `NEOSKIN_STORAGE_ROOT/textures/`。
 4. 配置 `NEOSKIN_APP_KEY` 以兼容签名 URL / `laravel_token`。
 5. 切换反向代理到 Go 进程，验证登录、皮肤库、Minecraft JSON。
 
 ## 12. 已知限制
 
-- PHP 插件代码无法执行（使用 Go 原生 Hook/Event 扩展）。
-- PHP session cookie 加密未实现（使用 Goravel session；签名 URL 已兼容）。
+- PHP 插件代码无法执行：扩展点是 Go 原生的 Hook/Filter/24 Event（`internal/plugin`），
+  PHP 插件需改写；启停/上传/市场等清单层保持兼容。
+- PHP session cookie 加密未实现（签名 URL 已兼容）。
 - 安装向导写 `.env` 后需重启。
 - `_ignition` 仅 debug + local 可用。
+- 框架驱动 `db/sqlsrv` 是占位：走框架 ORM 的 SQL Server 路径会返回「暂不支持」，
+  业务数据层（`internal/db` + `internal/repo`）的 sqlsrv 实现是完整可用的。

@@ -1,25 +1,30 @@
 # NeoSkinGo
 
-> 最后更新：2026-11-06
+> 最后更新：2026-12-04
 
 > 仓库：<https://github.com/KnightBlood/neoskin-go>
+> CI：<https://github.com/KnightBlood/neoskin-go/actions/workflows/ci.yml>
 
-Go / Goravel 实现的 **NeoSkin** 后端（Minecraft 皮肤托管平台），迁移自 `blessing-skin-server-Laravel13`（6.0.11_patch）。
+Laravel Go（`go.laravel.com`）实现的 **NeoSkin** 后端（Minecraft 皮肤托管平台），迁移自 `blessing-skin-server-Laravel13`（6.0.11_patch）。
 
-> **当前状态：迁移主体完成（2026-11-04 校准）。**
-> Phase 0–6 完成；Phase 7 插件系统 80%（Go 原生 Hook/Filter/Event，PHP 插件代码不可执行）；
-> Phase 8 以本地 `go build/vet/test` 与 CI workflow 为准。已实现认证/找回/邮箱验证、
-> OAuth2、用户中心、皮肤库、管理端全部页面、安装向导、在线更新与四库矩阵。
-> 具体百分比与剩余项以 [PROGRESS.md](./PROGRESS.md)、[ACCEPTANCE.md](./ACCEPTANCE.md) 为准。
+> **当前状态：迁移完成（2026-12-04 校准）。**
+> 框架已从 Goravel 换成官方 `go.laravel.com v0.1.1`，Goravel/GORM 依赖与代码全部移除。
+> 已实现认证/找回/邮箱验证、OAuth2、用户中心、皮肤库、管理端全部页面、安装向导、
+> 在线更新与四库矩阵；CI 五个 job 全绿。
+> 具体剩余项以 [PROGRESS.md](./PROGRESS.md)、[ACCEPTANCE.md](./ACCEPTANCE.md) 为准。
 
 ## 技术栈
 
-- **语言**：Go 1.26
-- **框架**：Goravel v1.18（Laravel 风格）
-- **ORM**：Goravel Orm (GORM)
-- **数据库**：SQLite / MySQL / MariaDB / PostgreSQL / SQL Server（与 Laravel 一致；矩阵见 [DB-MATRIX.md](./DB-MATRIX.md)）
+- **语言**：Go 1.27（`go.mod`）
+- **框架**：`go.laravel.com v0.1.1`（Laravel 风格：路由、中间件、会话、CSRF、校验、迁移、控制台）
+- **数据访问**：`database/sql` + 各驱动（`go-sql-driver/mysql`、`jackc/pgx/v5`、`ncruces/go-sqlite3`），
+  查询层在 `internal/repo`，建表在 `internal/db/schema.go`
+- **数据库**：SQLite / MySQL / MariaDB / PostgreSQL / SQL Server。
+  业务数据层（`internal/db` + `internal/repo`）五方言全支持，CI 用真库跑矩阵；
+  框架侧驱动 `db/sqlsrv` 目前是占位（`laravel-go` 尚无 SQL Server 方言），
+  走框架 ORM 的路径会返回明确的「暂不支持」，走自家 repo 的路径可用
 - **认证**：Session + Cookie / OAuth2（Passport 兼容）
-- **模板**：Go `html/template`
+- **模板**：Go `html/template`（`internal/view`）
 - **前端**：legacy `public/app`（webpack + yarn 1.x）+ NeoSkin 共享前端 `public/app-next`（React 19 / Vite 8，`FRONTEND_MODE=legacy|next`）
 - **图像**：`image` + `golang.org/x/image` + WebP 编码（默认 WebP，`?png` 回退 PNG）
 
@@ -27,16 +32,26 @@ Go / Goravel 实现的 **NeoSkin** 后端（Minecraft 皮肤托管平台），�
 
 ```
 NeoSkinGo/
-├── internal/db/             # 五方言连接 + 17 张表安装器 + 矩阵测试
-├── app/console/commands/    # neoskin:install
-├── app/facades/             # Goravel facade
-├── config/                  # app/database/http/session...
-├── routes/                  # web.go / grpc.go
-├── resources/views/         # Go template（页面模板已迁移）
-├── public/                  # 静态资源（app/ 由 PHP 源项目复制）
-├── storage/                 # textures / uploads
-├── tests/                   # feature 测试
-└── go.mod
+├── main.go                   # laravel.Run(bootstrap.Options())
+├── bootstrap/app.go          # 装配：路由、驱动、命令、中间件、DB URL 归一化
+├── routes/web.go             # 全部 web 路由
+├── artisan                   # 便捷包装：等价于 `go run . <cmd>`
+├── app/
+│   ├── console/install.go    # neoskin:install
+│   ├── facades/              # 原调用的最小实现（配置/缓存/邮件），不依赖框架
+│   └── http/
+│       ├── controllers/      # 控制器（保持 PHP 控制器形状）
+│       ├── httpctx/          # http.Context 适配层（输入、参数、会话、响应）
+│       └── middleware/
+├── internal/                 # auth / captcha / db / i18n / mailer / minecraft / model /
+│                             # oauth / php / plugin / repo / resources / runtime /
+│                             # service / storage / update / view
+├── db/sqlsrv/                # SQL Server 占位驱动（返回「暂不支持」）
+├── database/                 # 迁移与种子
+├── resources/                # 视图模板与语言包
+├── public/                   # 静态资源（app/、app-next/）
+├── scripts/                  # 运维脚本
+└── tests/                    # e2e / security / browser（Playwright）
 ```
 
 ## 快速开始
@@ -45,19 +60,31 @@ NeoSkinGo/
 # 1. 安装依赖
 go mod tidy
 
-# 2. 配置数据库（APP_KEY 必须是 32 个可打印字符；PHP 的 base64 key 需另行处理）
+# 2. 配置（APP_KEY 必须是 32 个可打印字符；PHP 的 base64 key 需另行处理）
 cp .env.example .env
-# 编辑 .env 填写 DB_* / APP_KEY
+# 编辑 .env 填写 DATABASE_URL 或 DB_* / APP_KEY
 # 若需与 PHP 站点互通签名 URL / laravel_token，再设置 NEOSKIN_APP_KEY=<PHP 的 APP_KEY，含 base64: 前缀>
 
 # 3. 建表（幂等，17 张表）
-go run . artisan neoskin:install
+go run . neoskin:install
 
 # 4. 启动服务
-go run .
+go run . serve
 # 或
-go build -o neoskin && ./neoskin
+go build -o neoskin && ./neoskin serve
 ```
+
+其他常用命令：
+
+```bash
+go run . migrate          # 应用迁移
+go run . migrate:status   # 迁移状态
+go run . route:list       # 列出路由（193 条，含框架内部路由）
+go run . key:generate     # 生成 APP_KEY
+```
+
+> `./artisan <cmd>`、`artisan.bat`、`artisan.ps1` 是 `go run . <cmd>` 的包装，
+> 保留只是为了手感；laravel-go 的 CLI 没有 `artisan` 前缀。
 
 健康检查：`GET /__neoskin/health` → `ok`。
 
@@ -148,13 +175,30 @@ PostgreSQL 5433 / WiltonDB 1433，设置对应 `DB_*` 后运行矩阵测试。
 | 文档 | 内容 |
 | --- | --- |
 | [README.md](README.md) | 项目入口、快速开始 |
-| [AGENTS.md](AGENTS.md) | agent 行为约束 |
+| [AGENTS.md](AGENTS.md) | agent 行为约束、技术栈锁定、验证清单 |
 | [PROGRESS.md](PROGRESS.md) | 进度快照与变更记录 |
 | [ACCEPTANCE.md](ACCEPTANCE.md) | 验收清单 |
-| [MIGRATION.md](MIGRATION.md) | 迁移计划与阶段 |
-| [PORT-NOTES.md](PORT-NOTES.md) | 偏差、决策与踩坑 |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | 构建、配置、部署与升级 |
-| [DB-MATRIX.md](DB-MATRIX.md) | 数据库矩阵 |
+| [DB-MATRIX.md](DB-MATRIX.md) | 数据库矩阵与跨库坑位 |
+| [MIGRATION.md](MIGRATION.md) | 最初的迁移计划（**历史存档**） |
+| [PORT-NOTES.md](PORT-NOTES.md) | 偏差、决策与踩坑（**历史存档**） |
+
+## 测试与 CI
+
+```bash
+go build ./... && go vet ./... && go test ./... -count=1
+go test ./tests/e2e/ -run TestHTTPEndToEnd -v   # 端到端（会自动起进程 + 建库）
+```
+
+CI（`.github/workflows/ci.yml`）五个 job：
+
+| job | 内容 |
+| --- | --- |
+| `Build & test` | `go build` / `go vet` / `go test ./...`；失败时把 `go-test.log` 现场写成 annotation |
+| `Platform (os / arch)` | 6 个组合：ubuntu x64/arm64、windows x64/arm64、macos x64/arm64 |
+| `Race detector & coverage` | `go test -race -covermode=atomic`，上传 `coverage.out` |
+| `Browser E2E (Playwright)` | `tests/browser`，复用 legacy 前端产物 |
+| `DB matrix` | MySQL 8.4 / MariaDB 11.8 / PostgreSQL 18 / SQL Server 2025 真库跑 `TestMatrix` 与 `TestRepositoriesMatrix` |
 
 ## 支持平台
 

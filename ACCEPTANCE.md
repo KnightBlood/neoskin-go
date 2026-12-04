@@ -1,6 +1,7 @@
 # 验收清单（NeoSkinGo）
 
-> 对照 `AGENTS.md` / `MIGRATION.md` 的硬约束。最后更新：2026-11-04。
+> 对照 `AGENTS.md` / `MIGRATION.md` 的硬约束。最后更新：2026-12-04。
+> 框架：`go.laravel.com` v0.1.1（原 Goravel 实现已全部移除）
 
 ## 1. HTTP 契约
 
@@ -20,8 +21,9 @@
 > `POST /skinlib` 已作为 `POST /texture` 的同处理器别名注册；PHP `Route::any`
 > 路径（`/api`、`/setup/database`、`/auth/captcha`、`/admin/customize|options|
 > score|resource`、`/admin/plugins/config/{name}`、`/.well-known/change-password`）
-> 已改为 Goravel `Any`。唯一例外是 `QUERY` 方法：Goravel 未注册该非标准 HTTP
-> 方法，其余 GET/POST/PUT/PATCH/DELETE/OPTIONS 均覆盖。
+> 已改为 `laravel-go` 的 `Any`。唯一例外是 `QUERY` 方法：框架未注册该非标准 HTTP
+> 方法，其余 GET/POST/PUT/PATCH/DELETE/OPTIONS 均覆盖。`go run . route:list`
+> 输出 193 行（含框架内部路由）。
 
 ## 2. 数据兼容
 
@@ -84,10 +86,11 @@
 
 ## 7. 已知限制
 
-1. **PHP 插件不可执行**：仅提供 Go 原生 Hook/Filter/Event 扩展点；PHP 插件需改写为 Go 扩展。
-2. **PHP session cookie 加密未实现**：使用 Goravel session；签名 URL 与 `laravel_token` 已兼容。
+1. **PHP 插件不可执行**：扩展点是 Go 原生的 Hook/Filter/24 Event（`internal/plugin`）；
+   PHP 插件需改写为 Go 扩展。
+2. **PHP session cookie 加密未实现**：使用 `laravel-go` 的 session；签名 URL 与 `laravel_token` 已兼容。
 3. **翻译覆盖**：页面/语言包与业务 API 消息走 YAML + `language_lines` 覆盖；422 校验消息同样取自 `resources/lang/<locale>/validation.yml`（含 `:attribute` 友好名与 `message` 首条错误语义）。
-4. **安装向导**：写入 `.env` 后需重启进程（Goravel 启动时加载配置）。
+4. **安装向导**：写入 `.env` 后需重启进程（配置在启动时装入进程）。
 5. **`_ignition`**：仅 debug + local/development 启用，`execute-solution` 恒 404（无解决方案注册表）。
 6. **浏览器 E2E 依赖前端产物**：`public/app` 不入库；CI 从上游 6.0.10 发布包下载并按 SHA-256 校验，本地用 `scripts/copy-frontend.ps1`。
 
