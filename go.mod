@@ -9,7 +9,7 @@ require (
 	github.com/joho/godotenv v1.5.1
 	github.com/microsoft/go-mssqldb v1.9.1
 	github.com/ncruces/go-sqlite3 v0.25.0
-	go.laravel.com v0.1.1
+	go.laravel.com v0.2.0
 	golang.org/x/crypto v0.59.0
 	golang.org/x/image v0.47.0
 	gopkg.in/yaml.v3 v3.0.1
