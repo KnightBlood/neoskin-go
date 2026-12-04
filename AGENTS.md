@@ -1,6 +1,6 @@
-# AGENTS.md — NeoSkinGo (Go / Goravel) 迁移约束
+# AGENTS.md — NeoSkinGo (Go / laravel-go) 迁移约束
 
-> 最后更新：2026-11-06
+> 最后更新：2026-12-04
 
 本文件约束所有 agent 在 `NeoSkinGo/` 目录内的行为。
 
@@ -8,16 +8,19 @@
 
 ## 1. 目标与基线
 
-- **目标**：将 `blessing-skin-server-Laravel13`（6.0.11_patch）完整迁移到 Go 1.26 + Goravel v1.18。
+- **目标**：将 `blessing-skin-server-Laravel13`（6.0.11_patch）完整迁移到 Go 1.27 + `go.laravel.com` v0.1.1。
 - **基线**：`D:\WORKspace\NeoSkin\blessing-skin-server-Laravel13`（只读参考，禁止修改）。
-- **当前版本**：迁移主体已完成；仓库已包含完整 Go 代码、测试与 CI。实际进度、剩余项与已知限制以 `PROGRESS.md` / `ACCEPTANCE.md` 为准。
+- **当前版本**：迁移完成（2026-12-04）。Goravel/GORM 依赖与代码全部移除，框架换成官方 `go.laravel.com`；
+  实际进度、剩余项与已知限制以 `PROGRESS.md` / `ACCEPTANCE.md` 为准。
+- **历史**：`MIGRATION.md` / `PORT-NOTES.md` 记录的是 Goravel 时代的计划与踩坑，**已归档**。
 
 ## 2. 硬约束（不可破坏）
 
 1. **HTTP 接口零变更**：所有 174 条路由的路径、方法、请求参数名、请求体字段名、响应 JSON 结构必须与源完全一致。详见 `MIGRATION.md` §6。
 2. **数据完全兼容**：17 张表的表名/字段名/类型/主键（`uid`/`pid`/`tid`）与存量数据必须可读。密码哈希 bcrypt `$2y$` 必须可验证。纹理 `hash` 算法 SHA-256 保持。
 3. **插件 API 契约**：Hook（7 方法）、PluginManager（13 方法）、Plugin、24 个 Event 的对外语义保持；
-   PHP 插件代码不可执行，原生扩展按 D-001 重写（见根目录 `DECISIONS.md`）。
+   PHP 插件代码不可执行，扩展点用 Go 原生实现（`internal/plugin`：`hooks.go` / `events.go`），
+   PHP 插件需改写（见根目录 `DECISIONS.md` 的 D-001）。
 4. **patch 功能保留**：6.0.3 ~ 6.0.11_patch 全部功能。
 5. **禁止修改源目录**：`blessing-skin-server-Laravel13`、`blessing-skin-server`、`blessing-skin-server-patch` 为只读参考。
 6. **前端直接复用，不自己重写**：`resources/assets/`（前端源码）与
@@ -31,12 +34,15 @@
 
 | 组件 | 版本 |
 | --- | --- |
-| Go | 1.26.x |
-| Goravel | v1.18.0 |
-| ORM | Goravel Orm (GORM) |
-| 数据库 | SQLite / MySQL / MariaDB / PostgreSQL / SQL Server |
-| 模板 | Go `html/template` |
-| 前端 | webpack + yarn 1.x（复用现有） |
+| Go | 1.27（`go.mod`） |
+| 框架 | `go.laravel.com` v0.1.1 |
+| 数据访问 | `database/sql` + 驱动（mysql / pgx / sqlite3 / go-mssqldb），查询层 `internal/repo`，DDL `internal/db/schema.go` |
+| 数据库 | SQLite / MySQL / MariaDB / PostgreSQL / SQL Server（业务数据层五方言全支持；框架驱动 `db/sqlsrv` 为占位） |
+| 模板 | Go `html/template`（`internal/view`） |
+| 前端 | webpack + yarn 1.x（复用现有产物） |
+
+> 插件策略（D-001）：PHP 插件不可执行；Go 端提供 Hook/Filter/24 Event 的原生实现
+> （`internal/plugin`）与「目录 + 清单」管理层，PHP 插件需改写为 Go 扩展。
 
 ## 4. 禁止事项
 
@@ -57,13 +63,15 @@
 ```sh
 go build ./...
 go vet ./...
-go test ./...
+go test ./... -count=1
+go test ./... -race -count=1        # 数据竞争（CI `race-coverage` job）
 ```
 
 - [ ] `go build` 无错误
-- [ ] 所有 174 条路由注册成功（PHP 源码实际；`codegraph/routes.json` 的 173 条漏记 `POST skinlib`）
-- [ ] 数据库 migration 在 SQLite / MySQL / MariaDB / PostgreSQL / SQL Server 五种库执行无错误
-- [ ] 数据库矩阵测试通过（见 `DB-MATRIX.md`；本地 `tools\scripts\db.cmd` + CI 的 sqlsrv job）
+- [ ] 路由注册成功（`go run . route:list`，业务路由与 PHP 的 174 条一致）
+- [ ] 数据库安装/迁移在 SQLite / MySQL / MariaDB / PostgreSQL / SQL Server 五种库执行无错误
+- [ ] 数据库矩阵测试通过（`go test ./internal/db -run TestMatrix`、`go test ./internal/repo -run TestRepositoriesMatrix`；
+      本地用 `tools\scripts\db.cmd`，CI 用 `db-matrix` job 起真库）
 - [ ] 存量数据可正常读取
 - [ ] bcrypt 密码验证通过
 - [ ] OAuth2 端点与 Passport 响应一致

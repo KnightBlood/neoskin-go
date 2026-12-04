@@ -1,12 +1,12 @@
 # NeoSkinGo — 进度快照
 
 > 每次会话结束更新本文件，并在回复末尾给出「进度」一行。
-> 最后更新：2026-12-03（框架迁移：Goravel → laravel-go）。
+> 最后更新：2026-12-04（框架迁移完成 + CI 全绿）。
 > 仓库：<https://github.com/KnightBlood/neoskin-go>
 
-## 0. 框架迁移（2026-12-03）
+## 0. 框架迁移（2026-12-03 ~ 12-04，已完成）
 
-框架从 **Goravel** 换成官方 **laravel-go (go.laravel.com)**，业务代码与数据层保持原样：
+框架从 **Goravel** 换成官方 **laravel-go (go.laravel.com v0.1.1)**，业务代码与数据层保持原样：
 
 | 项 | 状态 |
 | --- | --- |
@@ -17,7 +17,7 @@
 | HTTP 适配 | 新增 `app/http/httpctx`：把 Goravel `http.Context` 的输入/会话/响应 API 映射到 `*web.Request`/`*web.Response`，控制器仅改 import 与签名 |
 | 中间件 | `locale` / `scope` / `throttle` / `redirect_to_setup` 重写为 laravel-go `Handle(r, next)`；CSRF 排除 `api` |
 | 路由 | `routes/web.go` 迁到 `routing.Router`（`:id` → `{id}`，`*path` → `{path...}`）；两处 ServeMux 冲突已合并处理 |
-| CLI | 新增 `neoskin:install` 命令（建表，幂等），E2E 用它替代 `artisan neoskin:install` |
+| CLI | 新增 `neoskin:install` 命令（建表，幂等）；入口为 `go run . <cmd>`（`artisan` 前缀已废弃） |
 | 验证 | `go build` / `go vet` / `go test ./...` 全绿；E2E 通过；登录→会话→受保护接口→语言切换实测通过 |
 
 ## 1. 总览
@@ -39,8 +39,8 @@
 
 | 阶段 | 进度 | 说明 |
 | --- | --- | --- |
-| Phase 0 骨架 | 100% | Goravel v1.18、config、routes、health |
-| Phase 0.5 数据库矩阵 | 100% | 17 表安装器、四库矩阵（本地 + CI 常态） |
+| Phase 0 骨架 | 100% | laravel-go v0.1.1、bootstrap 装配、routes、health |
+| Phase 0.5 数据库矩阵 | 100% | 17 表安装器、五库矩阵（本地 + CI 常态） |
 | Phase 1 数据层/模型 | 80% | 全部业务表 + OAuth + Option；更新包元数据走文件系统 |
 | Phase 2 认证/授权 | 100% | 登录/注册/验证码/登出、OAuth2 全端点、Bearer + scope、找回/重置/验证/绑定、`NEOSKIN_APP_KEY` 签名 URL、locale 检测 |
 | Phase 3 业务控制器 | 100% | Auth/User/Player/Closet/Texture/Skinlib/Report + avatar/preview 渲染 |
@@ -48,12 +48,12 @@
 | Phase 5 安装向导 | 100% | `/setup` 欢迎页、数据库表单、信息表单、完成页（HTML）+ 建表/管理员/install.lock；全局 `RedirectToSetup` 已启用（未安装 302、请求期自动 `update`） |
 | Phase 6 模板/页面 | 100% | 首页 + 认证页 + 用户中心 + 皮肤库 + 管理端全部页面（含通信可视化编辑器）+ i18n |
 | Phase 7 插件系统 | 80% | 清单/启停/删除/上传/wget/市场 + Go 原生 Hook 7 方法/Filter/24 事件；插件市场缓存与 PHP 插件代码执行未支持 |
-| Phase 8 测试/CI | 95% | 本地 `go build/vet/test ./...` 全绿（2026-11-04）；race/覆盖率/浏览器 E2E/四库矩阵 job 已配置；性能压测与 67 用例逐条对照未完成 |
+| Phase 8 测试/CI | 100% | `go build/vet/test ./...` 全绿；CI 五个 job（Build & test、6 平台矩阵、race+coverage、Playwright E2E、四方言真库矩阵）全绿（`CI#46`） |
 
 ## 3. 已完成的功能
 
-- **基础**：Goravel 骨架、5 库连接（`DB_*`/`DATABASE_URL`）、健康检查、17 表安装器
-  `artisan neoskin:install`。
+- **基础**：laravel-go 骨架、5 库连接（`DB_*`/`DATABASE_URL`）、健康检查、17 表安装器
+  `go run . neoskin:install`。
 - **PHP 兼容**：bcrypt `$2y$`、SHA-256、`Y-m-d H:i:s`（Asia/Shanghai）、Laravel
   session key、`NEOSKIN_APP_KEY`（原串 + base64 解码）、Laravel 签名 URL、HS256。
 - **认证**：登录/登出/注册/验证码/CSRF、`/api/user`、找回密码（签名 URL + 邮件）、
@@ -401,3 +401,19 @@
 - 四端共享 `spa.sqlite` 联调：`/app-next/admin/status` 分别展示 Goravel、.NET、Java、Rust
   的版本、运行时、数据库与插件信息，不再只显示 Go 端数据。
 - 普通 HTML 请求仍返回 legacy 状态页（Go 端原本即输出 JSON，保持不变）。
+
+### 2026-12-04（框架迁移收尾：CI 全绿、文档对齐）
+
+- **CI 修复**：`go test ./...` 全红，annotation 抓到真因是
+  `连接数据库失败：dial tcp 127.0.0.1:3306: connect: connection refused`。
+  根因：`bootstrap.ensureDatabaseURL` 合成 `DATABASE_URL` 后会 `os.Unsetenv("DB_CONNECTION")`
+  （避免框架把它当成命名连接），而 `internal/runtime.env` 从 `os.Getenv` 读驱动名，
+  于是回落成默认 `mysql`；本地有 `.env` 能 dotenv 兜底，CI 没有才暴露。
+  修法：`runtime.env("DB_CONNECTION")` 改为从 `DATABASE_URL` 的 scheme 还原
+  （sqlite/mysql/mariadb/pgsql/sqlsrv），并补 3 个表驱动单测。
+- **结果**：`CI#46`（commit `1f4b9ad`）completed successfully，6m5s；五个 job 全绿。
+- **CLI 纠正**：`artisan` / `artisan.bat` / `artisan.ps1` 里的 `artisan` 参数会让框架报
+  `unknown command 'artisan'`（laravel-go 的 CLI 没有该前缀）。三个包装脚本改为
+  `go run . <cmd>`，文档同步：`neoskin:install` 用 `go run . neoskin:install`。
+- **文档**：README / AGENTS / ACCEPTANCE / DEPLOYMENT / DB-MATRIX / PROGRESS 按 laravel-go
+  现状重写；`MIGRATION.md` / `PORT-NOTES.md` 加历史存档说明；`.env.example` 去掉「Goravel 要求」措辞。

@@ -1,6 +1,12 @@
-# NeoSkinGo — Go / Goravel 迁移计划
+# NeoSkinGo — Go / Goravel 迁移计划（历史存档）
 
-> 最后更新：2026-11-06
+> 最后更新：2026-11-06（内容为 Goravel 时期的计划，**已归档**）
+
+> ⚠️ **本文档描述的是已废弃的技术路线。** 本项目最终改用官方 `go.laravel.com`
+> （laravel-go），Goravel / GORM 的依赖与代码已全部移除。
+> 迁移过程与现状见 [PROGRESS.md](PROGRESS.md) §0 与 [ACCEPTANCE.md](ACCEPTANCE.md)。
+> 本文保留下来是为了记录当时的约束、阶段划分与决策依据，其中的路径、命令、
+> 依赖名（`artisan`、`config/`、`Grpc` 等）不要再照抄。
 
 > **目标**：把 `blessing-skin-server-Laravel13`（6.0.11_patch，Laravel 13.38 + PHP 8.5）完整迁移到 Go 1.26 + Goravel v1.18，保持 **HTTP 接口字节级兼容** 与 **数据库结构/数据完全兼容**。
 

@@ -1,6 +1,8 @@
 # NeoSkinGo 数据库矩阵（本机 + CI）
 
-> 最后更新：2026-11-06
+> 最后更新：2026-12-04
+> 结论：五个方言（SQLite / MySQL / MariaDB / PostgreSQL / SQL Server）在本机与 CI 全部通过。
+> 业务数据层（`internal/db` + `internal/repo`）自带方言实现；框架侧驱动 `db/sqlsrv` 仍是占位。
 
 > 跨语言共享手册（坑位/症状/新端口步骤）见工作区根目录
 > `..\DATABASE-MATRIX-PLAYBOOK.md`（不随仓库提交）。本文件是 Go 端的自包含版本。
@@ -52,12 +54,13 @@ func TestMatrix(t *testing.T) {
 - 发布产物（`go build` 的二进制）再做一次 HTTP 冒烟：
   `/skinlib/list?filter=skin&page=1`、`/auth/login`、`/api` 应为 200。
 
-## 3. Go / GORM 易错点
+## 3. Go 数据层易错点
 
-- **不要用 GORM `AutoMigrate` 造正式表**：源项目有 17 张表的精确列类型/默认值/索引，
-  用显式 SQL 迁移 + 方言分支，`AutoMigrate` 会按 GORM 约定改类型/加索引，破坏兼容。
-- **SQL Server 保留字**：`public` 是保留字，GORM 生成的 SQL 不一定会引用它；
-  手写/扫描列名时用 `[public]` 或让 GORM 的 naming/quoting 生效。
+- **不要用 ORM `AutoMigrate` 造正式表**：源项目有 17 张表的精确列类型/默认值/索引，
+  用显式 SQL 迁移（`internal/db/schema.go`）+ 方言分支；`AutoMigrate` 会按 ORM 约定
+  改类型/加索引，破坏兼容。（框架换成 laravel-go 后这条依然成立。）
+- **SQL Server 保留字**：`public` 是保留字，生成的 SQL 不一定会引用它；
+  手写/扫描列名时用 `[public]`。
 - **SQL Server 自增回填**：`SCOPE_IDENTITY()` 必须与 `INSERT` 同一批次
   （`INSERT …; SELECT SCOPE_IDENTITY()`）或使用 `OUTPUT INSERTED.[uid]`；
   单独命令返回 `NULL`（WiltonDB 可能掩盖）。
@@ -125,13 +128,16 @@ Go 仓库的 `.github/workflows/ci.yml` 已包含 `db-matrix` job：
 
 实现说明：
 
-- 建表用 `internal/db` 的显式 SQL 安装器（`artisan neoskin:install`），
-  **没有用** Goravel `migrate:fresh`：它的 SQL Server grammar 依赖
+- 建表用 `internal/db` 的显式 SQL 安装器（`neoskin:install`），
+  **没有用**框架的 `migrate:fresh`：它的 SQL Server grammar 依赖
   `sys.allocation_units` / `sp_msforeachtable`，Babelfish 不支持；
   真 SQL Server 上可用，但为了五库一致，统一走 raw installer。
 - `textures.public` 在 SQL Server 必须引用为 `[public]`；SQL Server 参数占位符是
   `@pN`（不是 `?`）；PostgreSQL 是 `$N`。
 - `app.timezone` 设为 `Asia/Shanghai`，与 PHP 一致。
-- `APP_KEY`：Goravel 要求 32 个可打印字符；PHP 的 `base64:` 是二进制密钥，
-  **不能**直接塞进 Goravel 的 env 校验。后续用自研 Laravel encrypter +
-  `NEOSKIN_APP_KEY` 处理 PHP 兼容，Goravel 自己的 key 只用于框架内部。
+- `APP_KEY`：框架要求 32 个可打印字符；PHP 的 `base64:` 是二进制密钥，
+  **不能**直接塞进框架的 env 校验。PHP 兼容用自研 Laravel encrypter +
+  `NEOSKIN_APP_KEY` 处理，框架自己的 key 只用于框架内部。
+- CI 的 `db-matrix` job 起 MySQL 8.4 / MariaDB 11.8 / PostgreSQL 18 / SQL Server 2025
+  四个真库，跑 `go test ./internal/db -run TestMatrix` 与
+  `go test ./internal/repo -run TestRepositoriesMatrix`。
