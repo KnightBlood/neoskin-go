@@ -3,6 +3,7 @@ package runtime
 import (
 	"database/sql"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/joho/godotenv"
@@ -34,12 +35,45 @@ func Connection() (*sql.DB, *db.Dialect, error) {
 //
 // laravel-go 只把 .env 读进 config.Env，不注入 os 环境，而这里没有 request
 // 上下文可用，所以自行读取一份。
+//
+// 注意 `bootstrap.ensureDatabaseURL` 在合成 `DATABASE_URL` 后会删掉
+// `DB_CONNECTION`（避免框架把它当成命名连接），所以这里对 `DB_CONNECTION`
+// 特判：从 `DATABASE_URL` 的 scheme 还原驱动名。
 func env(key string) string {
 	if value := os.Getenv(key); value != "" {
 		return value
 	}
 
+	if key == "DB_CONNECTION" {
+		if connection := connectionFromURL(os.Getenv("DATABASE_URL")); connection != "" {
+			return connection
+		}
+	}
+
 	return dotenv()[key]
+}
+
+// connectionFromURL 把 `DATABASE_URL` 的 scheme 映射回 `DB_CONNECTION` 的取值。
+func connectionFromURL(url string) string {
+	scheme, _, ok := strings.Cut(url, ":")
+	if !ok {
+		return ""
+	}
+
+	switch strings.ToLower(scheme) {
+	case "sqlite", "sqlite3":
+		return "sqlite"
+	case "mysql":
+		return "mysql"
+	case "mariadb":
+		return "mariadb"
+	case "postgres", "postgresql", "pgsql":
+		return "pgsql"
+	case "sqlsrv", "sqlserver", "mssql":
+		return "sqlsrv"
+	}
+
+	return ""
 }
 
 var (
