@@ -10,9 +10,7 @@ import (
 
 	"neoskin/internal/model"
 	"neoskin/internal/repo"
-	"neoskin/internal/runtime"
 	"neoskin/internal/service"
-	"neoskin/internal/storage"
 )
 
 type ReportController struct{}
@@ -217,7 +215,7 @@ func (r *ReportController) Review(ctx httpctx.Context) *web.Response {
 		texture, _ := textures.FindByTid(report.TID)
 		if texture != nil {
 			if count, _ := textures.CountByHash(texture.Hash); count <= 1 {
-				_ = storage.NewLocal(runtime.StorageRoot()).Delete(texture.Hash)
+				_ = textureDelete(ctx, texture.Hash)
 			}
 			_ = textures.DeleteByTid(texture.Tid)
 		} else {

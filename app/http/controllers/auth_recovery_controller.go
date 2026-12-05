@@ -3,6 +3,8 @@ package controllers
 import (
 	"crypto/sha1"
 	"fmt"
+	"go.laravel.com/cache"
+	laravelhash "go.laravel.com/hash"
 	nethttp "net/http"
 	"strings"
 	"time"
@@ -11,9 +13,7 @@ import (
 
 	"go.laravel.com/web"
 
-	"neoskin/app/facades"
 	"neoskin/internal/laravel"
-	"neoskin/internal/php"
 	"neoskin/internal/repo"
 	"neoskin/internal/service"
 )
@@ -54,7 +54,7 @@ func (r *AuthController) HandleForgot(ctx httpctx.Context) *web.Response {
 
 	ip := ctx.Request().Ip()
 	cacheKey := fmt.Sprintf("%x", sha1.Sum([]byte("last_mail_"+ip)))
-	if last := facades.Cache().GetInt(cacheKey, 0); last > 0 {
+	if last, ok, _ := cache.Get[int](ctx.Raw(), cacheKey); ok && last > 0 {
 		if remain := 180 + last - int(time.Now().Unix()); remain > 0 {
 			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 2, "message": t(ctx, "auth.forgot.frequent-mail"),
@@ -89,7 +89,7 @@ func (r *AuthController) HandleForgot(ctx httpctx.Context) *web.Response {
 			"code": 2, "message": t(ctx, "auth.forgot.failed", "msg", err.Error()),
 		})
 	}
-	_ = facades.Cache().Put(cacheKey, int(time.Now().Unix()), time.Hour)
+	_ = cache.Put(ctx.Raw(), cacheKey, time.Now().Unix(), time.Hour)
 	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "auth.forgot.success"),
 	})
@@ -142,7 +142,7 @@ func (r *AuthController) HandleReset(ctx httpctx.Context) *web.Response {
 	if user == nil {
 		return ctx.Response().String(nethttp.StatusNotFound, "Not Found")
 	}
-	hashed, err := php.HashPassword(password, 0)
+	hashed, err := laravelhash.Make(ctx.Raw(), password)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}

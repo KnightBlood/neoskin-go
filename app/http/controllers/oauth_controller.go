@@ -3,6 +3,7 @@ package controllers
 import (
 	"encoding/base64"
 	"fmt"
+	laravelhash "go.laravel.com/hash"
 	"html"
 	nethttp "net/http"
 	"net/url"
@@ -19,7 +20,6 @@ import (
 	"neoskin/internal/laravel"
 	"neoskin/internal/model"
 	"neoskin/internal/oauth"
-	"neoskin/internal/php"
 	"neoskin/internal/repo"
 )
 
@@ -90,7 +90,7 @@ func (r *OAuthController) StoreClient(ctx httpctx.Context) *web.Response {
 		return validationFailed(ctx, errs)
 	}
 	secret := repo.RandomHex(40)
-	hashed, err := php.HashPassword(secret, 0)
+	hashed, err := laravelhash.Make(ctx.Raw(), secret)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -321,7 +321,7 @@ func (r *OAuthController) tokenFromCode(ctx httpctx.Context, repository *repo.OA
 			"error": "invalid_client",
 		})
 	}
-	if !php.VerifyPassword(client.Secret, clientSecret) {
+	if !laravelhash.Check(clientSecret, client.Secret) {
 		return ctx.Response().Json(nethttp.StatusBadRequest, httpctx.Json{
 			"error": "invalid_client",
 		})
@@ -425,7 +425,7 @@ func (r *OAuthController) tokenFromClientCredentials(ctx httpctx.Context,
 			"error": "invalid_client",
 		})
 	}
-	if client.Secret != "" && !php.VerifyPassword(client.Secret, clientSecret) {
+	if client.Secret != "" && !laravelhash.Check(clientSecret, client.Secret) {
 		return ctx.Response().Json(nethttp.StatusUnauthorized, httpctx.Json{
 			"error": "invalid_client",
 		})

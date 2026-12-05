@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	laravelhash "go.laravel.com/hash"
 	nethttp "net/http"
 
 	httpctx "neoskin/app/http/httpctx"
@@ -8,7 +9,6 @@ import (
 	"go.laravel.com/web"
 
 	"neoskin/internal/model"
-	"neoskin/internal/php"
 	"neoskin/internal/repo"
 )
 
@@ -103,7 +103,7 @@ func (r *AdminUsersController) Password(ctx httpctx.Context) *web.Response {
 			"password": {message},
 		})
 	}
-	hashed, err := php.HashPassword(password, 0)
+	hashed, err := laravelhash.Make(ctx.Raw(), password)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}

@@ -1,6 +1,7 @@
 package repo
 
 import (
+	laravelhash "go.laravel.com/hash"
 	"testing"
 
 	"neoskin/internal/dbtest"
@@ -13,7 +14,7 @@ func TestRepositoriesSQLite(t *testing.T) {
 	ctx := dbtest.Open(t)
 
 	users := NewUserRepository(ctx)
-	password, err := php.HashPassword("secret123", 4)
+	password, err := testPasswordHash("secret123")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +27,7 @@ func TestRepositoriesSQLite(t *testing.T) {
 	if err != nil || user == nil {
 		t.Fatalf("find user: user=%v err=%v", user, err)
 	}
-	if user.UID != uid || !php.VerifyPassword(user.Password, "secret123") {
+	if user.UID != uid || !laravelhash.Check("secret123", user.Password) {
 		t.Fatalf("unexpected user: %+v", user)
 	}
 	if user.RegisterAt == "" || user.LastSignAt == "" {
@@ -80,4 +81,9 @@ func TestRepositoriesSQLite(t *testing.T) {
 	if items[0].Texture.Public != true || items[0].ItemName != "Steve skin" {
 		t.Fatalf("unexpected closet item: %+v", items[0])
 	}
+}
+
+// testPasswordHash 用最低 cost 生成哈希：测试只关心能否校验通过，不关心强度。
+func testPasswordHash(password string) (string, error) {
+	return laravelhash.Hasher{Rounds: 4}.Make(password)
 }

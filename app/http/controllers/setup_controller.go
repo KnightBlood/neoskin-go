@@ -3,6 +3,7 @@ package controllers
 import (
 	"context"
 	"fmt"
+	laravelhash "go.laravel.com/hash"
 	"net"
 	nethttp "net/http"
 	"net/url"
@@ -27,7 +28,6 @@ import (
 	"neoskin/internal/i18n"
 	"neoskin/internal/model"
 	"neoskin/internal/oauth"
-	"neoskin/internal/php"
 	"neoskin/internal/repo"
 	"neoskin/internal/runtime"
 	"neoskin/internal/service"
@@ -178,7 +178,7 @@ func (r *SetupController) Finish(ctx httpctx.Context) *web.Response {
 	_ = options.Set("site_url", "http://"+ctx.Request().Host())
 	_ = options.Set("version", facades.Config().GetString("app.version", "6.0.11_patch"))
 
-	hashed, err := php.HashPassword(password, 0)
+	hashed, err := laravelhash.Make(ctx.Raw(), password)
 	if err != nil {
 		return ctx.Response().Json(nethttp.StatusInternalServerError, httpctx.Json{
 			"message": err.Error(),

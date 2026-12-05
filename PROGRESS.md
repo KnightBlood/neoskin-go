@@ -1,7 +1,7 @@
 # NeoSkinGo — 进度快照
 
 > 每次会话结束更新本文件，并在回复末尾给出「进度」一行。
-> 最后更新：2026-12-05（数据层完全迁移到框架 + CI 全绿）。
+> 最后更新：2026-12-05（数据层 + 密码哈希 / 文件存储 / 缓存全部走框架）。
 > 仓库：<https://github.com/KnightBlood/neoskin-go>
 
 ## 0. 框架迁移（2026-12-03 ~ 12-05，已完成）
@@ -20,6 +20,18 @@
 | 路由 | `routes/web.go` 迁到 `routing.Router`（`:id` → `{id}`，`*path` → `{path...}`）；两处 ServeMux 冲突已合并处理 |
 | CLI | 新增 `neoskin:install` 命令（建表，幂等）；入口为 `go run . <cmd>`（`artisan` 前缀已废弃） |
 | 验证 | `go build` / `go vet` / `go test ./...` 全绿；E2E 通过；登录→会话→受保护接口→语言切换实测通过 |
+
+## 0.5 工具层收口（2026-12-05）
+
+数据层之外，凡是框架有等价能力的工具层也已换掉，不再保留自研实现：
+
+| 项 | 之前 | 现在 |
+| --- | --- | --- |
+| 密码哈希 | `internal/php` 里直接调 `x/crypto/bcrypt` 并手拼 `$2y$` | 框架 `go.laravel.com/hash`（`Make`/`Check`，同为 `$2y$`，仍与 PHP 互认） |
+| 文件存储 | `internal/storage` 自己 `os.WriteFile`、拼 `storage/textures/<hash>` | 框架 `go.laravel.com/storage`：`bootstrap` 注册 `textures` 盘，控制器经 `textureExists/textureRead/textureWrite/textureModified/textureDelete` 调用 |
+| 缓存 | `app/facades` 里 60 行进程内 map 缓存 | 框架 `go.laravel.com/cache`（默认 `memory` store） |
+
+> `internal/storage` 与 `app/facades.Cache` 已删除；`internal/php` 只保留 PHP 时间格式与 SHA-256。
 
 ## 1. 总览
 

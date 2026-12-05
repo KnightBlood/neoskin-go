@@ -1,14 +1,13 @@
-// Package facades 保留原应用的调用形状（facades.Config() 等），
-// 但实现换成不依赖框架的最小版本：配置来自环境变量，缓存落在进程内存，
-// 邮件交给 internal/mailer。
+// Package facades 保留原应用的配置调用形状（`facades.Config()`）。
+//
+// 缓存已改用框架的 `go.laravel.com/cache`，邮件交给 `internal/mailer`，
+// 所以这里只剩「PHP 键名 → 环境变量」的映射。
 package facades
 
 import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 )
 
 // Config 返回配置门面。
@@ -85,70 +84,6 @@ func (c *ConfigFacade) GetBool(key string, fallback ...bool) bool {
 	}
 
 	return def
-}
-
-// Cache 返回缓存门面（进程内存实现，够用且无外部依赖）。
-func Cache() *CacheFacade { return cacheFacade }
-
-var cacheFacade = &CacheFacade{items: map[string]cacheItem{}}
-
-type cacheItem struct {
-	value   any
-	expires time.Time
-}
-
-// CacheFacade 是最小缓存实现。
-type CacheFacade struct {
-	mu    sync.Mutex
-	items map[string]cacheItem
-}
-
-// GetInt 读取整数缓存，缺失或过期返回默认值。
-func (c *CacheFacade) GetInt(key string, fallback int) int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	item, ok := c.items[key]
-	if !ok || (!item.expires.IsZero() && time.Now().After(item.expires)) {
-		return fallback
-	}
-
-	switch value := item.value.(type) {
-	case int:
-		return value
-	case int64:
-		return int(value)
-	case string:
-		if parsed, err := strconv.Atoi(value); err == nil {
-			return parsed
-		}
-	}
-
-	return fallback
-}
-
-// Put 写入缓存。
-func (c *CacheFacade) Put(key string, value any, ttl time.Duration) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	item := cacheItem{value: value}
-	if ttl > 0 {
-		item.expires = time.Now().Add(ttl)
-	}
-	c.items[key] = item
-
-	return nil
-}
-
-// Forget 删除缓存项。
-func (c *CacheFacade) Forget(key string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	delete(c.items, key)
-
-	return nil
 }
 
 func envOr(key, fallback string) string {

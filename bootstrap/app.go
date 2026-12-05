@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 
 	laravel "go.laravel.com"
@@ -18,6 +19,7 @@ import (
 	"neoskin/app/console"
 	"neoskin/database/migrations"
 	"neoskin/db/sqlsrv"
+	"neoskin/internal/runtime"
 	"neoskin/routes"
 )
 
@@ -64,6 +66,15 @@ func configure(cfg *config.Config, env *config.Env) {
 	// 误读的默认连接名清空，回到框架内嵌的默认连接。
 	if isDriverName(cfg.Database.Default) {
 		cfg.Database.Default = ""
+	}
+
+	// 纹理盘：对应 PHP 的 `Storage::disk('textures')`，根目录仍是
+	// NEOSKIN_STORAGE_ROOT/textures，文件名就是 SHA-256 hash。
+	if cfg.Filesystems.Disks == nil {
+		cfg.Filesystems.Disks = map[string]config.Disk{}
+	}
+	cfg.Filesystems.Disks["textures"] = config.LocalDisk{
+		Root: filepath.Join(runtime.StorageRoot(), "textures"),
 	}
 }
 
