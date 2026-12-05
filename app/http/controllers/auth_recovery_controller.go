@@ -92,7 +92,7 @@ func (r *AuthController) HandleForgot(ctx httpctx.Context) *web.Response {
 	body := "<p>您收到这封邮件，是因为有人在 " + siteName + " 的密码重置功能中使用了您的地址。</p>" +
 		`<p>点击此链接重置您的密码：<a href="` + url + `">` + url + `</a></p>` +
 		"<p>如果您并没有访问过我们的网站，或没有进行上述操作，请忽略这封邮件。</p>"
-	if err := sendMail(email, "重置您在 "+siteName+" 上的账户密码", body); err != nil {
+	if err := sendMail(ctx.Raw(), email, "重置您在 "+siteName+" 上的账户密码", body); err != nil {
 		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 2, "message": t(ctx, "auth.forgot.failed", "msg", err.Error()),
 		})
@@ -347,7 +347,7 @@ func (r *AuthController) SendVerification(ctx httpctx.Context) *web.Response {
 	body := "<p>请点击下面的链接验证您的邮箱地址：</p>" +
 		`<p><a href="` + url + `">` + url + `</a></p>` +
 		"<p>如果您并没有注册 " + siteName + "，请忽略这封邮件。</p>"
-	if err := sendMail(user.Email, "验证您在 "+siteName+" 上的邮箱", body); err != nil {
+	if err := sendMail(ctx.Raw(), user.Email, "验证您在 "+siteName+" 上的邮箱", body); err != nil {
 		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 2, "message": t(ctx, "user.verification.failed", "msg", err.Error()),
 		})
