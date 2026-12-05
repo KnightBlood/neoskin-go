@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"fmt"
+	laravelhash "go.laravel.com/hash"
 	nethttp "net/http"
 	"regexp"
 	"strings"
@@ -13,7 +14,6 @@ import (
 	"neoskin/internal/auth"
 	"neoskin/internal/captcha"
 	"neoskin/internal/model"
-	"neoskin/internal/php"
 	"neoskin/internal/plugin"
 	"neoskin/internal/repo"
 	"neoskin/internal/service"
@@ -97,7 +97,7 @@ func (r *AuthController) Login(ctx httpctx.Context) *web.Response {
 			"code": 2, "message": t(ctx, "auth.validation.user"),
 		})
 	}
-	if !php.VerifyPassword(user.Password, password) {
+	if !laravelhash.Check(password, user.Password) {
 		fails := captcha.LoginFails().Increment(ctx.Request().Ip())
 		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "auth.validation.password"),
@@ -263,7 +263,7 @@ func (r *AuthController) Register(ctx httpctx.Context) *web.Response {
 		})
 	}
 
-	hashed, err := php.HashPassword(password, 0)
+	hashed, err := laravelhash.Make(ctx.Raw(), password)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}

@@ -27,6 +27,9 @@ Laravel Go（`go.laravel.com`）实现的 **NeoSkin** 后端（Minecraft 皮肤�
   SQL Server 目前不支持：`laravel-go` 尚无 sqlsrv 方言，`db/sqlsrv` 保留为占位驱动，
   `.env` 写成 sqlsrv 时会得到明确的「暂不支持」提示
 - **认证**：Session + Cookie / OAuth2（Passport 兼容）
+- **密码哈希**：框架 `hash`（bcrypt `$2y$`，校验兼容 `$2a$`/`$2b$`，与 PHP `password_hash()` 互认）
+- **文件存储**：框架 `storage`（`textures` 盘，根目录 `NEOSKIN_STORAGE_ROOT/textures`）
+- **缓存**：框架 `cache`（默认 `memory` store）
 - **模板**：Go `html/template`（`internal/view`）
 - **前端**：legacy `public/app`（webpack + yarn 1.x）+ NeoSkin 共享前端 `public/app-next`（React 19 / Vite 8，`FRONTEND_MODE=legacy|next`）
 - **图像**：`image` + `golang.org/x/image` + WebP 编码（默认 WebP，`?png` 回退 PNG）
@@ -48,7 +51,7 @@ NeoSkinGo/
 │       └── middleware/
 ├── internal/                 # auth / captcha / dbtest / i18n / mailer / minecraft /
 │                             # model / oauth / php / plugin / repo / resources /
-│                             # runtime / service / storage / update / view
+│                             # runtime / service / update / view
 ├── models/                   # 框架 ORM 模型（17 张表，ID + db 标签映射原列名）
 ├── db/sqlsrv/                # SQL Server 占位驱动（返回「暂不支持」）
 ├── database/migrations/      # schema builder 迁移（与 PHP 迁移逐列对齐）

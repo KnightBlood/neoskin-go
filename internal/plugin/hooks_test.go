@@ -3,11 +3,11 @@ package plugin
 import (
 	"testing"
 
+	laravelhash "go.laravel.com/hash"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
 	"neoskin/internal/dbtest"
-	"neoskin/internal/php"
 	"neoskin/internal/repo"
 )
 
@@ -153,7 +153,7 @@ func TestHookSendNotification(t *testing.T) {
 	ctx := dbtest.Open(t)
 
 	users := repo.NewUserRepository(ctx)
-	password, err := php.HashPassword("secret123", 4)
+	password, err := testPasswordHash("secret123")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,4 +212,9 @@ func TestHookSendNotification(t *testing.T) {
 	if row.ReadAt != "" {
 		t.Fatalf("read_at should be empty for an unread notification, got %q", row.ReadAt)
 	}
+}
+
+// testPasswordHash 用最低 cost 生成哈希：测试只关心能否校验通过，不关心强度。
+func testPasswordHash(password string) (string, error) {
+	return laravelhash.Hasher{Rounds: 4}.Make(password)
 }

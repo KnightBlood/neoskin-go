@@ -2,6 +2,7 @@ package repo
 
 import (
 	"fmt"
+	laravelhash "go.laravel.com/hash"
 	"testing"
 	"time"
 
@@ -17,7 +18,7 @@ func TestRepositoriesMatrix(t *testing.T) {
 	ctx, dialect := dbtest.OpenFromEnv(t)
 
 	users := NewUserRepository(ctx)
-	password, err := php.HashPassword("secret123", 4)
+	password, err := testPasswordHash("secret123")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +33,7 @@ func TestRepositoriesMatrix(t *testing.T) {
 	if err != nil || user == nil {
 		t.Fatalf("find user: %v %v", user, err)
 	}
-	if !php.VerifyPassword(user.Password, "secret123") {
+	if !laravelhash.Check("secret123", user.Password) {
 		t.Fatal("password verify failed")
 	}
 	if user.RegisterAt == "" || user.LastSignAt == "" {

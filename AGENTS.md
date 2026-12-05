@@ -38,6 +38,9 @@
 | 框架 | `go.laravel.com` v0.2.0 |
 | 数据访问 | 框架 `go.laravel.com/db`：模型 `models/`、查询构造器 `db.Table`、迁移 `database/migrations`；`internal/repo` 只做模型→领域结构映射 |
 | 数据库 | SQLite / MySQL / MariaDB / PostgreSQL / SQL Server（业务数据层五方言全支持；框架驱动 `db/sqlsrv` 为占位） |
+| 密码哈希 | 框架 `go.laravel.com/hash`（bcrypt `$2y$`，与 PHP 互认） |
+| 文件存储 | 框架 `go.laravel.com/storage`（`textures` 盘，根目录 `NEOSKIN_STORAGE_ROOT/textures`） |
+| 缓存 | 框架 `go.laravel.com/cache`（默认 `memory`） |
 | 模板 | Go `html/template`（`internal/view`） |
 | 前端 | webpack + yarn 1.x（复用现有产物） |
 

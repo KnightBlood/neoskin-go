@@ -14,9 +14,7 @@ import (
 	"neoskin/internal/plugin"
 	"neoskin/internal/repo"
 	"neoskin/internal/resources"
-	"neoskin/internal/runtime"
 	"neoskin/internal/service"
-	"neoskin/internal/storage"
 )
 
 // TextureController 提供 Minecraft 客户端契约与原始纹理。
@@ -86,17 +84,16 @@ func (r *TextureController) PlayerJSON(ctx httpctx.Context) *web.Response {
 // Texture 处理 GET /textures/{hash} 与 GET /csl/textures/{hash}。
 func (r *TextureController) Texture(ctx httpctx.Context) *web.Response {
 	hash := ctx.Request().Route("hash")
-	store := storage.NewLocal(runtime.StorageRoot())
-	if !store.Exists(hash) {
+	if !textureExists(ctx, hash) {
 		return ctx.Response().String(nethttp.StatusNotFound, "Not Found")
 	}
 
-	data, err := store.Read(hash)
+	data, err := textureRead(ctx, hash)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 
-	if modified, err := store.ModTime(hash); err == nil {
+	if modified, err := textureModified(ctx, hash); err == nil {
 		ctx.Response().Header("Last-Modified", modified.UTC().Format(nethttp.TimeFormat))
 	}
 	return ctx.Response().Data(nethttp.StatusOK, "image/png", data)
@@ -116,15 +113,14 @@ func (r *TextureController) Raw(ctx httpctx.Context) *web.Response {
 		return ctx.Response().String(nethttp.StatusNotFound, "Not Found")
 	}
 
-	store := storage.NewLocal(runtime.StorageRoot())
-	if !store.Exists(texture.Hash) {
+	if !textureExists(ctx, texture.Hash) {
 		return ctx.Response().String(nethttp.StatusNotFound, "Not Found")
 	}
-	data, err := store.Read(texture.Hash)
+	data, err := textureRead(ctx, texture.Hash)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	if modified, err := store.ModTime(texture.Hash); err == nil {
+	if modified, err := textureModified(ctx, texture.Hash); err == nil {
 		ctx.Response().Header("Last-Modified", modified.UTC().Format(nethttp.TimeFormat))
 	}
 	return ctx.Response().Data(nethttp.StatusOK, "image/png", data)
@@ -139,9 +135,8 @@ func avatarResponse(ctx httpctx.Context, texture *model.Texture) *web.Response {
 	_, threeD := ctx.Request().Queries()["3d"]
 
 	var canvas *minecraft.Canvas
-	store := storage.NewLocal(runtime.StorageRoot())
-	if texture != nil && store.Exists(texture.Hash) {
-		data, err := store.Read(texture.Hash)
+	if texture != nil && textureExists(ctx, texture.Hash) {
+		data, err := textureRead(ctx, texture.Hash)
 		if err != nil {
 			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 		}
@@ -153,7 +148,7 @@ func avatarResponse(ctx httpctx.Context, texture *model.Texture) *web.Response {
 		if err != nil {
 			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 		}
-		if modified, err := store.ModTime(texture.Hash); err == nil {
+		if modified, err := textureModified(ctx, texture.Hash); err == nil {
 			ctx.Response().Header("Last-Modified", modified.UTC().Format(nethttp.TimeFormat))
 		}
 	} else {
@@ -169,10 +164,6 @@ func avatarResponse(ctx httpctx.Context, texture *model.Texture) *web.Response {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	return ctx.Response().Data(nethttp.StatusOK, imageContentType(ctx), body)
-}
-
-func textureStore() *storage.Local {
-	return storage.NewLocal(runtime.StorageRoot())
 }
 
 func (r *TextureController) textureByTid(dbctx context.Context, tid int) (*model.Texture, error) {
@@ -264,11 +255,10 @@ func (r *TextureController) PreviewByHash(ctx httpctx.Context) *web.Response {
 }
 
 func previewResponse(ctx httpctx.Context, texture *model.Texture) *web.Response {
-	store := textureStore()
-	if !store.Exists(texture.Hash) {
+	if !textureExists(ctx, texture.Hash) {
 		return ctx.Response().String(nethttp.StatusNotFound, "Not Found")
 	}
-	data, err := store.Read(texture.Hash)
+	data, err := textureRead(ctx, texture.Hash)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -283,7 +273,7 @@ func previewResponse(ctx httpctx.Context, texture *model.Texture) *web.Response 
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	if modified, err := store.ModTime(texture.Hash); err == nil {
+	if modified, err := textureModified(ctx, texture.Hash); err == nil {
 		ctx.Response().Header("Last-Modified", modified.UTC().Format(nethttp.TimeFormat))
 	}
 	body, err := encodeCanvas(ctx, canvas)

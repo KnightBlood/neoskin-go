@@ -21,9 +21,7 @@ import (
 	"neoskin/internal/php"
 	"neoskin/internal/plugin"
 	"neoskin/internal/repo"
-	"neoskin/internal/runtime"
 	"neoskin/internal/service"
-	"neoskin/internal/storage"
 	"neoskin/internal/view"
 )
 
@@ -217,7 +215,7 @@ func (r *SkinlibController) ShowPage(ctx httpctx.Context) *web.Response {
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	if texture == nil || !storage.NewLocal(runtime.StorageRoot()).Exists(texture.Hash) {
+	if texture == nil || !textureExists(ctx, texture.Hash) {
 		return ctx.Response().String(nethttp.StatusNotFound, "Not Found")
 	}
 
@@ -289,7 +287,7 @@ func (r *SkinlibController) Delete(ctx httpctx.Context) *web.Response {
 	plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventTextureDeleting, Payload: texture.Tid})
 	count, _ := textures.CountByHash(texture.Hash)
 	if count <= 1 {
-		_ = storage.NewLocal(runtime.StorageRoot()).Delete(texture.Hash)
+		_ = textureDelete(ctx, texture.Hash)
 	}
 	if err := textures.DeleteByTid(texture.Tid); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -541,9 +539,8 @@ func (r *SkinlibController) Upload(ctx httpctx.Context) *web.Response {
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	store := storage.NewLocal(runtime.StorageRoot())
-	if !store.Exists(hash) {
-		if err := store.Write(hash, body); err != nil {
+	if !textureExists(ctx, hash) {
+		if err := textureWrite(ctx, hash, body); err != nil {
 			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 		}
 	}

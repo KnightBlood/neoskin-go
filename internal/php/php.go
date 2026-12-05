@@ -1,13 +1,14 @@
+// Package php 提供与 PHP 侧保持一致的时间与摘要辅助。
+//
+// 密码哈希不在这里实现：统一走框架的 go.laravel.com/hash（同为 bcrypt，
+// 输出 $2y$ 前缀，校验兼容 $2a$/$2b$），见各控制器与测试的调用。
 package php
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"strings"
 	"time"
 	_ "time/tzdata"
-
-	"golang.org/x/crypto/bcrypt"
 )
 
 var shanghai = mustLocation("Asia/Shanghai")
@@ -35,24 +36,4 @@ func Format(value time.Time) string {
 func Sha256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
-}
-
-// VerifyPassword 兼容 PHP password_verify，包括 $2y$ 前缀。
-func VerifyPassword(hash, password string) bool {
-	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
-}
-
-// HashPassword 生成 PHP 风格的 bcrypt（$2y$ 前缀）。
-func HashPassword(password string, cost int) (string, error) {
-	if cost <= 0 {
-		cost = bcrypt.DefaultCost
-	}
-
-	hashed, err := bcrypt.GenerateFromPassword([]byte(password), cost)
-	if err != nil {
-		return "", err
-	}
-
-	// Go 生成 $2a$；PHP 使用 $2y$，两者算法相同，统一前缀便于兼容。
-	return "$2y$" + strings.TrimPrefix(string(hashed), "$2a$")[0:], nil
 }

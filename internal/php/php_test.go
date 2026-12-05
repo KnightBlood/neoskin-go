@@ -1,27 +1,31 @@
 package php
 
-import "testing"
+import (
+	"testing"
 
-func TestVerifyPHPBcrypt(t *testing.T) {
-	const hash = "$2y$12$et7QWmQ/rUtcXmSygxSRLOvFW9wdPNwZqX0Au8if0NCHdbtq3sUPC"
+	laravelhash "go.laravel.com/hash"
+)
 
-	if !VerifyPassword(hash, "test") {
+// 哈希本身由框架提供，这里只守住「与 PHP 的 password_hash/password_verify
+// 互认」这条约束：$2y$ 前缀能校验、生成的哈希也是 $2y$。
+func TestFrameworkHashStaysPhpCompatible(t *testing.T) {
+	const hashed = "$2y$12$et7QWmQ/rUtcXmSygxSRLOvFW9wdPNwZqX0Au8if0NCHdbtq3sUPC"
+
+	if !laravelhash.Check("test", hashed) {
 		t.Fatal("expected $2y$ hash to verify")
 	}
-	if VerifyPassword(hash, "wrong") {
+	if laravelhash.Check("wrong", hashed) {
 		t.Fatal("wrong password must not verify")
 	}
-}
 
-func TestHashPasswordUsesPhpPrefix(t *testing.T) {
-	hash, err := HashPassword("secret123", 4)
+	generated, err := laravelhash.Hasher{Rounds: 4}.Make("secret123")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(hash) != 60 || hash[0:4] != "$2y$" {
-		t.Fatalf("unexpected hash: %q", hash)
+	if len(generated) != 60 || generated[0:4] != "$2y$" {
+		t.Fatalf("unexpected hash: %q", generated)
 	}
-	if !VerifyPassword(hash, "secret123") {
+	if !laravelhash.Check("secret123", generated) {
 		t.Fatal("generated hash must verify")
 	}
 }

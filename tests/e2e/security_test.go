@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/db/mysql"
 	"go.laravel.com/db/postgres"
 	"go.laravel.com/db/sqlite"
+	laravelhash "go.laravel.com/hash"
 
 	"io"
 	"net/http"
@@ -17,7 +18,6 @@ import (
 	"time"
 
 	"neoskin/internal/model"
-	"neoskin/internal/php"
 	"neoskin/internal/repo"
 	"neoskin/tests/support"
 )
@@ -250,7 +250,7 @@ func seedSecurityUsers(t *testing.T, dbPath string) {
 	ctx := conn.Context(context.Background())
 
 	users := repo.NewUserRepository(ctx)
-	password, err := php.HashPassword("secret123", 4)
+	password, err := testPasswordHash("secret123")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,4 +282,9 @@ func metaCSRFToken(body string) string {
 		return ""
 	}
 	return rest[:end]
+}
+
+// testPasswordHash 用最低 cost 生成哈希：测试只关心能否校验通过，不关心强度。
+func testPasswordHash(password string) (string, error) {
+	return laravelhash.Hasher{Rounds: 4}.Make(password)
 }

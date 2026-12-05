@@ -3,6 +3,7 @@ package controllers
 import (
 	"encoding/json"
 	"fmt"
+	laravelhash "go.laravel.com/hash"
 	"html/template"
 	"math/rand"
 	nethttp "net/http"
@@ -17,7 +18,6 @@ import (
 	"neoskin/internal/auth"
 	"neoskin/internal/i18n"
 	"neoskin/internal/model"
-	"neoskin/internal/php"
 	"neoskin/internal/plugin"
 	"neoskin/internal/repo"
 	"neoskin/internal/service"
@@ -100,12 +100,12 @@ func (r *UserController) HandleProfile(ctx httpctx.Context) *web.Response {
 		if len(errs) > 0 {
 			return validationFailed(ctx, errs)
 		}
-		if !php.VerifyPassword(user.Password, current) {
+		if !laravelhash.Check(current, user.Password) {
 			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "user.profile.password.wrong-password"),
 			})
 		}
-		hashed, err := php.HashPassword(newPassword, 0)
+		hashed, err := laravelhash.Make(ctx.Raw(), newPassword)
 		if err != nil {
 			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 		}
@@ -138,7 +138,7 @@ func (r *UserController) HandleProfile(ctx httpctx.Context) *web.Response {
 				"code": 1, "message": t(ctx, "user.profile.email.existed"),
 			})
 		}
-		if !php.VerifyPassword(user.Password, password) {
+		if !laravelhash.Check(password, user.Password) {
 			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "user.profile.email.wrong-password"),
 			})
@@ -160,7 +160,7 @@ func (r *UserController) HandleProfile(ctx httpctx.Context) *web.Response {
 				"code": 1, "message": t(ctx, "user.profile.delete.admin"),
 			})
 		}
-		if !php.VerifyPassword(user.Password, password) {
+		if !laravelhash.Check(password, user.Password) {
 			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "user.profile.delete.wrong-password"),
 			})
