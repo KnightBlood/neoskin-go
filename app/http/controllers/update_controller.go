@@ -263,14 +263,10 @@ func (r *UpdateController) Install(ctx httpctx.Context) *web.Response {
 		id = pending.ID
 	}
 	if id == "" {
-		return validationFailed(ctx, map[string][]string{
-			"id": {vRequired(ctx, "id")},
-		})
+		return vFailOne(ctx, "id", vMsg(ctx, "required", "id"))
 	}
 	if len(id) != 32 {
-		return validationFailed(ctx, map[string][]string{
-			"id": {vSizeString(ctx, "id", "32")},
-		})
+		return vFailOne(ctx, "id", vMsg(ctx, "size.string", "id", "size", "32"))
 	}
 	if !hasPending || subtle.ConstantTimeCompare([]byte(pending.ID), []byte(id)) != 1 {
 		return ctx.Response().String(nethttp.StatusForbidden, "Forbidden")

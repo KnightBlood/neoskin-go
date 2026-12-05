@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"encoding/json"
+	"go.laravel.com/validation/rule"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -47,9 +48,7 @@ func (r *IgnitionController) ExecuteSolution(ctx httpctx.Context) *web.Response 
 		return ctx.Response().String(http.StatusForbidden, "Forbidden")
 	}
 	if strings.TrimSpace(ctx.Request().Input("solution")) == "" {
-		return validationFailed(ctx, map[string][]string{
-			"solution": {vRequired(ctx, "solution")},
-		})
+		return vFailOne(ctx, "solution", vMsg(ctx, "required", "solution"))
 	}
 	return ctx.Response().Json(http.StatusNotFound, httpctx.Json{
 		"message": "Solution could not be found",
@@ -61,27 +60,36 @@ func (r *IgnitionController) UpdateConfig(ctx httpctx.Context) *web.Response {
 	if !ignitionEnabled() {
 		return ctx.Response().String(http.StatusForbidden, "Forbidden")
 	}
-	theme := strings.TrimSpace(ctx.Request().Input("theme"))
-	editor := strings.TrimSpace(ctx.Request().Input("editor"))
-	hideSolutions := ctx.Request().Input("hide_solutions")
-
-	errs := map[string][]string{}
-	if theme == "" {
-		errs["theme"] = []string{vRequired(ctx, "theme")}
-	} else if theme != "light" && theme != "dark" && theme != "auto" {
-		errs["theme"] = []string{vIn(ctx, "theme")}
+	// Ignition 的 update-config 请求：theme => required|in，editor => required，
+	// hide_solutions => required|boolean。
+	vr := vRules(ctx)
+	form := struct {
+		Theme         string `json:"theme"`
+		Editor        string `json:"editor"`
+		HideSolutions string `json:"hide_solutions"`
+	}{
+		Theme:         strings.TrimSpace(ctx.Request().Input("theme")),
+		Editor:        strings.TrimSpace(ctx.Request().Input("editor")),
+		HideSolutions: ctx.Request().Input("hide_solutions"),
 	}
-	if editor == "" {
-		errs["editor"] = []string{vRequired(ctx, "editor")}
-	}
-	if hideSolutions == "" {
-		errs["hide_solutions"] = []string{vRequired(ctx, "hide_solutions")}
-	} else if !validBooleanValue(hideSolutions) {
-		errs["hide_solutions"] = []string{vBoolean(ctx, "hide_solutions")}
+	errs, err := vForm(ctx, &form,
+		rule.Field(&form.Theme,
+			vr.Required("theme"),
+			vr.In("theme", "light", "dark", "auto")),
+		rule.Field(&form.Editor, vr.Required("editor")),
+		rule.Field(&form.HideSolutions,
+			vr.Required("hide_solutions"),
+			vr.Boolean("hide_solutions")),
+	)
+	if err != nil {
+		return ctx.Response().String(http.StatusInternalServerError, err.Error())
 	}
 	if len(errs) > 0 {
-		return validationFailed(ctx, errs)
+		return vFailed(ctx, errs)
 	}
+	theme := form.Theme
+	editor := form.Editor
+	hideSolutions := form.HideSolutions
 
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -100,14 +108,6 @@ func (r *IgnitionController) UpdateConfig(ctx httpctx.Context) *web.Response {
 func parseBoolValue(value string) bool {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "1", "true", "on", "yes":
-		return true
-	}
-	return false
-}
-
-func validBooleanValue(value string) bool {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "1", "0", "true", "false":
 		return true
 	}
 	return false

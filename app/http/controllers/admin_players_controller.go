@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"fmt"
+	"go.laravel.com/validation/rule"
 	nethttp "net/http"
 
 	httpctx "neoskin/app/http/httpctx"
@@ -54,10 +55,26 @@ func (r *AdminPlayersController) Name(ctx httpctx.Context) *web.Response {
 		return resp
 	}
 	options := service.NewOption(ctx.Raw())
-	name := ctx.Request().Input("player_name")
-	if message := validatePlayerName(ctx, options, "player_name", name); message != "" {
-		return validationFailed(ctx, map[string][]string{"player_name": {message}})
+	vr := vRules(ctx)
+	nameForm := struct {
+		PlayerName string `json:"player_name"`
+	}{PlayerName: ctx.Request().Input("player_name")}
+	// PHP：'player_name' => required|PlayerName|min:..|max:..|unique:players,name。
+	// 重名仍沿用既有的 code 1 响应（唯一性在下方单独判断）。
+	errs, err := vForm(ctx, &nameForm,
+		rule.Field(&nameForm.PlayerName,
+			vr.Required("player_name"),
+			vr.PlayerName(options, nameForm.PlayerName),
+			vr.MinString("player_name", options.Int("player_name_length_min", 3)),
+			vr.MaxString("player_name", options.Int("player_name_length_max", 16))),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
+	}
+	name := nameForm.PlayerName
 	players := repo.NewPlayerRepository(ctx.Raw())
 	if existing, _ := players.FindDetailByName(name); existing != nil && existing.PID != player.PID {
 		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
@@ -76,10 +93,21 @@ func (r *AdminPlayersController) Owner(ctx httpctx.Context) *web.Response {
 	if resp != nil {
 		return resp
 	}
-	uid := ctx.Request().InputInt("uid")
-	if uid <= 0 {
-		return validationFailed(ctx, map[string][]string{"uid": {vRequired(ctx, "uid")}})
+	// PHP：'uid' => required|integer。
+	vr := vRules(ctx)
+	uidForm := struct {
+		UID string `json:"uid"`
+	}{UID: ctx.Request().Input("uid")}
+	errs, err := vForm(ctx, &uidForm,
+		rule.Field(&uidForm.UID, vr.Required("uid"), vr.Integer("uid")),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
+	}
+	uid := ctx.Request().InputInt("uid")
 	users := repo.NewUserRepository(ctx.Raw())
 	owner, err := users.FindByID(uid)
 	if err != nil {
@@ -104,11 +132,27 @@ func (r *AdminPlayersController) Texture(ctx httpctx.Context) *web.Response {
 	if resp != nil {
 		return resp
 	}
-	tid := ctx.Request().InputInt("tid")
-	textureType := ctx.Request().Input("type")
-	if textureType != "skin" && textureType != "cape" {
-		return validationFailed(ctx, map[string][]string{"type": {vIn(ctx, "type")}})
+	// PHP：'tid' => required|integer，'type' => required|in:skin,cape。
+	vr := vRules(ctx)
+	textureForm := struct {
+		TID  string `json:"tid"`
+		Type string `json:"type"`
+	}{
+		TID:  ctx.Request().Input("tid"),
+		Type: ctx.Request().Input("type"),
 	}
+	errs, err := vForm(ctx, &textureForm,
+		rule.Field(&textureForm.TID, vr.Required("tid"), vr.Integer("tid")),
+		rule.Field(&textureForm.Type, vr.Required("type"), vr.In("type", "skin", "cape")),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
+	}
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
+	}
+	tid := ctx.Request().InputInt("tid")
+	textureType := textureForm.Type
 	if tid > 0 {
 		texture, err := repo.NewTextureRepository(ctx.Raw()).FindByTid(tid)
 		if err != nil {

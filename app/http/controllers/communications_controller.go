@@ -12,6 +12,8 @@ import (
 
 	httpctx "neoskin/app/http/httpctx"
 
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	localeMiddleware "neoskin/app/http/middleware"
@@ -224,9 +226,12 @@ func (r *CommunicationsController) Store(ctx httpctx.Context) *web.Response {
 	if resp != nil {
 		return resp
 	}
-	row, errs := buildCommunication(ctx)
+	row, errs, err := buildCommunication(ctx)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
+	}
 	if len(errs) > 0 {
-		return validationFailed(ctx, errs)
+		return vFailed(ctx, errs)
 	}
 	communications := repo.NewCommunicationRepository(ctx.Raw())
 	if row.Kind == repo.CommunicationAnnouncement {
@@ -267,9 +272,12 @@ func (r *CommunicationsController) Update(ctx httpctx.Context) *web.Response {
 	if existing == nil {
 		return ctx.Response().String(nethttp.StatusNotFound, "Not Found")
 	}
-	row, errs := buildCommunication(ctx)
+	row, errs, err := buildCommunication(ctx)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
+	}
 	if len(errs) > 0 {
-		return validationFailed(ctx, errs)
+		return vFailed(ctx, errs)
 	}
 	row.ID = id
 	row.AuthorID = admin.UID
@@ -336,36 +344,42 @@ func (r *CommunicationsController) Import(ctx httpctx.Context) *web.Response {
 	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"blocks": blocks})
 }
 
-func buildCommunication(ctx httpctx.Context) (repo.CommunicationRow, map[string][]string) {
-	title := strings.TrimSpace(ctx.Request().Input("title"))
-	kind := ctx.Request().Input("kind")
-	editor := ctx.Request().Input("editor")
-	operation := ctx.Request().Input("operation")
+func buildCommunication(ctx httpctx.Context) (repo.CommunicationRow, validation.Errors, error) {
+	// PHP：'title' => required，'kind'/'editor'/'operation' => in:...，
+	// 'receiver' => in:...（空值默认 all，不触发 required）。
+	vr := vRules(ctx)
+	form := struct {
+		Title     string `json:"title"`
+		Kind      string `json:"kind"`
+		Editor    string `json:"editor"`
+		Operation string `json:"operation"`
+		Receiver  string `json:"receiver"`
+	}{
+		Title:     strings.TrimSpace(ctx.Request().Input("title")),
+		Kind:      ctx.Request().Input("kind"),
+		Editor:    ctx.Request().Input("editor"),
+		Operation: ctx.Request().Input("operation"),
+		Receiver:  ctx.Request().Input("receiver"),
+	}
+	if form.Receiver == "" {
+		form.Receiver = "all"
+	}
+	errs, verr := vForm(ctx, &form,
+		rule.Field(&form.Title, vr.Required("title")),
+		rule.Field(&form.Kind, vr.In("kind", "announcement", "message", "both")),
+		rule.Field(&form.Editor, vr.In("editor", "source", "blocks")),
+		rule.Field(&form.Operation, vr.In("operation", "draft", "publish")),
+		rule.Field(&form.Receiver, vr.In("receiver", "all", "normal", "uid", "email")),
+	)
+	if verr != nil {
+		return repo.CommunicationRow{}, nil, verr
+	}
+
+	title, kind, editor, receiver := form.Title, form.Kind, form.Editor, form.Receiver
+	operation := form.Operation
 	source := ctx.Request().Input("source")
 	blocksJSON := ctx.Request().Input("blocks_json")
 	locale := strings.TrimSpace(ctx.Request().Input("locale"))
-	receiver := ctx.Request().Input("receiver")
-
-	errs := map[string][]string{}
-	if title == "" {
-		errs["title"] = []string{vRequired(ctx, "title")}
-	}
-	if kind != repo.CommunicationAnnouncement && kind != repo.CommunicationMessage &&
-		kind != repo.CommunicationBoth {
-		errs["kind"] = []string{vIn(ctx, "kind")}
-	}
-	if editor != "source" && editor != "blocks" {
-		errs["editor"] = []string{vIn(ctx, "editor")}
-	}
-	if operation != "draft" && operation != "publish" {
-		errs["operation"] = []string{vIn(ctx, "operation")}
-	}
-	if receiver == "" {
-		receiver = "all"
-	}
-	if receiver != "all" && receiver != "normal" && receiver != "uid" && receiver != "email" {
-		errs["receiver"] = []string{vIn(ctx, "receiver")}
-	}
 
 	status := repo.CommunicationDraft
 	if operation == "publish" {
@@ -392,7 +406,7 @@ func buildCommunication(ctx httpctx.Context) (repo.CommunicationRow, map[string]
 	if kind != repo.CommunicationAnnouncement && status == repo.CommunicationPublished {
 		row.DeliveryToken = repo.RandomHex(32)
 	}
-	return row, errs
+	return row, errs, nil
 }
 
 func deliver(dbctx context.Context, row repo.CommunicationRow) {

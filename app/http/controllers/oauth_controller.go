@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	laravelhash "go.laravel.com/hash"
+	"go.laravel.com/validation/rule"
 	"html"
 	nethttp "net/http"
 	"net/url"
@@ -77,18 +78,27 @@ func (r *OAuthController) StoreClient(ctx httpctx.Context) *web.Response {
 	if resp != nil {
 		return resp
 	}
-	name := strings.TrimSpace(ctx.Request().Input("name"))
-	redirect := strings.TrimSpace(ctx.Request().Input("redirect"))
-	errs := map[string][]string{}
-	if name == "" {
-		errs["name"] = []string{vRequired(ctx, "name")}
+	// Laravel Passport：'name' => required，'redirect' => required。
+	vr := vRules(ctx)
+	form := struct {
+		Name     string `json:"name"`
+		Redirect string `json:"redirect"`
+	}{
+		Name:     strings.TrimSpace(ctx.Request().Input("name")),
+		Redirect: strings.TrimSpace(ctx.Request().Input("redirect")),
 	}
-	if redirect == "" {
-		errs["redirect"] = []string{vRequired(ctx, "redirect")}
+	errs, err := vForm(ctx, &form,
+		rule.Field(&form.Name, vr.Required("name")),
+		rule.Field(&form.Redirect, vr.Required("redirect")),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if len(errs) > 0 {
-		return validationFailed(ctx, errs)
+		return vFailed(ctx, errs)
 	}
+	name := form.Name
+	redirect := form.Redirect
 	secret := repo.RandomHex(40)
 	hashed, err := laravelhash.Make(ctx.Raw(), secret)
 	if err != nil {
@@ -507,23 +517,26 @@ func (r *OAuthController) StorePersonalToken(ctx httpctx.Context) *web.Response 
 	if resp != nil {
 		return resp
 	}
-	name := strings.TrimSpace(ctx.Request().Input("name"))
-	errs := map[string][]string{}
-	if name == "" {
-		errs["name"] = []string{vRequired(ctx, "name")}
-	} else if len([]rune(name)) > 255 {
-		errs["name"] = []string{vMaxString(ctx, "name", "255")}
+	// Laravel Passport：'name' => required|max:255。
+	vr := vRules(ctx)
+	form := struct {
+		Name string `json:"name"`
+	}{Name: strings.TrimSpace(ctx.Request().Input("name"))}
+	errs, err := vForm(ctx, &form,
+		rule.Field(&form.Name, vr.Required("name"), vr.MaxString("name", 255)),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if len(errs) > 0 {
-		return validationFailed(ctx, errs)
+		return vFailed(ctx, errs)
 	}
+	name := form.Name
 
 	scopes := inputScopes(ctx.Request().Input("scopes"))
 	for _, scope := range scopes {
 		if !knownScope(repository, scope) {
-			return validationFailed(ctx, map[string][]string{
-				"scopes": {vIn(ctx, "scopes")},
-			})
+			return vFailOne(ctx, "scopes", vMsg(ctx, "in", "scopes"))
 		}
 	}
 

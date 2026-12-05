@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go.laravel.com/cache"
 	laravelhash "go.laravel.com/hash"
+	"go.laravel.com/validation/rule"
 	nethttp "net/http"
 	"strings"
 	"time"
@@ -32,25 +33,32 @@ func (r *AuthController) Forgot(ctx httpctx.Context) *web.Response {
 
 // HandleForgot 处理 POST /auth/forgot。
 func (r *AuthController) HandleForgot(ctx httpctx.Context) *web.Response {
-	email := strings.TrimSpace(ctx.Request().Input("email"))
 	_, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	options := service.NewOption(ctx.Raw())
 
-	errs := map[string][]string{}
-	if email == "" {
-		errs["email"] = []string{vRequired(ctx, "email")}
-	} else if !strings.Contains(email, "@") {
-		errs["email"] = []string{vEmail(ctx, "email")}
+	vr := vRules(ctx)
+	form := struct {
+		Email   string `json:"email"`
+		Captcha string `json:"captcha"`
+	}{
+		Email:   strings.TrimSpace(ctx.Request().Input("email")),
+		Captcha: strings.TrimSpace(ctx.Request().Input("captcha")),
 	}
-	if !verifyCaptcha(ctx, options, ctx.Request().Input("captcha")) {
-		errs["captcha"] = []string{vCaptcha(ctx, options)}
+	// PHP：'email' => required|email，'captcha' => [required, Captcha]。
+	errs, err := vForm(ctx, &form,
+		rule.Field(&form.Email, vr.Required("email"), vr.Email("email")),
+		rule.Field(&form.Captcha, vr.Required("captcha"), vr.Captcha(options, form.Captcha)),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if len(errs) > 0 {
-		return validationFailed(ctx, errs)
+		return vFailed(ctx, errs)
 	}
+	email := form.Email
 
 	ip := ctx.Request().Ip()
 	cacheKey := fmt.Sprintf("%x", sha1.Sum([]byte("last_mail_"+ip)))
@@ -124,13 +132,26 @@ func (r *AuthController) HandleReset(ctx httpctx.Context) *web.Response {
 			"message": t(ctx, "auth.reset.invalid"),
 		})
 	}
-	password := ctx.Request().Input("password")
-	if message := vPasswordMessage(ctx, "password", password, 8, 32); message != "" {
-		return validationFailed(ctx, map[string][]string{
-			"password": {message},
-		})
+	vr := vRules(ctx)
+	passwordForm := struct {
+		Password string `json:"password"`
+	}{Password: ctx.Request().Input("password")}
+	// PHP：'password' => required|min:8|max:32。
+	errs, err := vForm(ctx, &passwordForm,
+		rule.Field(&passwordForm.Password,
+			vr.Required("password"),
+			vr.MinString("password", 8),
+			vr.MaxString("password", 32)),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	_, err := currentUser(ctx)
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
+	}
+	password := passwordForm.Password
+
+	_, err = currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -181,18 +202,23 @@ func (r *AuthController) HandleVerify(ctx httpctx.Context) *web.Response {
 			"message": t(ctx, "auth.verify.invalid"),
 		})
 	}
-	email := strings.TrimSpace(ctx.Request().Input("email"))
-	if email == "" {
-		return validationFailed(ctx, map[string][]string{
-			"email": {vRequired(ctx, "email")},
-		})
+	vr := vRules(ctx)
+	form := struct {
+		Email string `json:"email"`
+	}{Email: strings.TrimSpace(ctx.Request().Input("email"))}
+	// PHP：'email' => required|email。
+	errs, err := vForm(ctx, &form,
+		rule.Field(&form.Email, vr.Required("email"), vr.Email("email")),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	if !strings.Contains(email, "@") {
-		return validationFailed(ctx, map[string][]string{
-			"email": {vEmail(ctx, "email")},
-		})
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
 	}
-	_, err := currentUser(ctx)
+	email := form.Email
+
+	_, err = currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -250,23 +276,26 @@ func (r *AuthController) Bind(ctx httpctx.Context) *web.Response {
 	if user.Email != "" {
 		return ctx.Response().Redirect(nethttp.StatusFound, "/user")
 	}
-	email := strings.TrimSpace(ctx.Request().Input("email"))
-	if email == "" {
-		return validationFailed(ctx, map[string][]string{
-			"email": {vRequired(ctx, "email")},
-		})
+	vr := vRules(ctx)
+	form := struct {
+		Email string `json:"email"`
+	}{Email: strings.TrimSpace(ctx.Request().Input("email"))}
+	// PHP：'email' => required|email|unique:users。
+	errs, err := vForm(ctx, &form,
+		rule.Field(&form.Email,
+			vr.Required("email"),
+			vr.Email("email"),
+			vr.Unique("email", "users", "email")),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	if !strings.Contains(email, "@") {
-		return validationFailed(ctx, map[string][]string{
-			"email": {vEmail(ctx, "email")},
-		})
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
 	}
+	email := form.Email
+
 	users := repo.NewUserRepository(ctx.Raw())
-	if count, _ := users.CountByEmail(email); count > 0 {
-		return validationFailed(ctx, map[string][]string{
-			"email": {vUnique(ctx, "email")},
-		})
-	}
 	if err := users.UpdateEmail(user.UID, email); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}

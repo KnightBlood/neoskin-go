@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	laravelhash "go.laravel.com/hash"
+	"go.laravel.com/validation/rule"
 	"html/template"
 	"math/rand"
 	nethttp "net/http"
@@ -68,14 +69,22 @@ func (r *UserController) HandleProfile(ctx httpctx.Context) *web.Response {
 	}
 
 	action := ctx.Request().Input("action")
+	vr := vRules(ctx)
 	switch action {
 	case "nickname":
-		nickname := strings.TrimSpace(ctx.Request().Input("new_nickname"))
-		if nickname == "" {
-			return validationFailed(ctx, map[string][]string{
-				"new_nickname": {vRequired(ctx, "new_nickname")},
-			})
+		nicknameForm := struct {
+			Nickname string `json:"new_nickname"`
+		}{Nickname: strings.TrimSpace(ctx.Request().Input("new_nickname"))}
+		errs, err := vForm(ctx, &nicknameForm,
+			rule.Field(&nicknameForm.Nickname, vr.Required("new_nickname")),
+		)
+		if err != nil {
+			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 		}
+		if len(errs) > 0 {
+			return vFailed(ctx, errs)
+		}
+		nickname := nicknameForm.Nickname
 		if err := users.UpdateNickname(user.UID, nickname); err != nil {
 			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 		}
@@ -86,20 +95,33 @@ func (r *UserController) HandleProfile(ctx httpctx.Context) *web.Response {
 		})
 
 	case "password":
-		current := ctx.Request().Input("current_password")
-		newPassword := ctx.Request().Input("new_password")
 		// PHP：current_password => required|min:6|max:32；
 		//      new_password => required|min:8|max:32。
-		errs := map[string][]string{}
-		if message := vPasswordMessage(ctx, "current_password", current, 6, 32); message != "" {
-			errs["current_password"] = []string{message}
+		passwordForm := struct {
+			Current string `json:"current_password"`
+			New     string `json:"new_password"`
+		}{
+			Current: ctx.Request().Input("current_password"),
+			New:     ctx.Request().Input("new_password"),
 		}
-		if message := vPasswordMessage(ctx, "new_password", newPassword, 8, 32); message != "" {
-			errs["new_password"] = []string{message}
+		errs, err := vForm(ctx, &passwordForm,
+			rule.Field(&passwordForm.Current,
+				vr.Required("current_password"),
+				vr.MinString("current_password", 6),
+				vr.MaxString("current_password", 32)),
+			rule.Field(&passwordForm.New,
+				vr.Required("new_password"),
+				vr.MinString("new_password", 8),
+				vr.MaxString("new_password", 32)),
+		)
+		if err != nil {
+			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 		}
 		if len(errs) > 0 {
-			return validationFailed(ctx, errs)
+			return vFailed(ctx, errs)
 		}
+		current := passwordForm.Current
+		newPassword := passwordForm.New
 		if !laravelhash.Check(current, user.Password) {
 			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "user.profile.password.wrong-password"),
@@ -120,19 +142,30 @@ func (r *UserController) HandleProfile(ctx httpctx.Context) *web.Response {
 		})
 
 	case "email":
-		email := strings.TrimSpace(ctx.Request().Input("email"))
-		password := ctx.Request().Input("password")
-		// PHP：'email' => required|email。
-		if email == "" {
-			return validationFailed(ctx, map[string][]string{
-				"email": {vRequired(ctx, "email")},
-			})
+		// PHP：'email' => required|email，'password' => required|min:6|max:32。
+		emailForm := struct {
+			Email    string `json:"email"`
+			Password string `json:"password"`
+		}{
+			Email:    strings.TrimSpace(ctx.Request().Input("email")),
+			Password: ctx.Request().Input("password"),
 		}
-		if !strings.Contains(email, "@") {
-			return validationFailed(ctx, map[string][]string{
-				"email": {vEmail(ctx, "email")},
-			})
+		errs, err := vForm(ctx, &emailForm,
+			rule.Field(&emailForm.Email, vr.Required("email"), vr.Email("email")),
+			rule.Field(&emailForm.Password,
+				vr.Required("password"),
+				vr.MinString("password", 6),
+				vr.MaxString("password", 32)),
+		)
+		if err != nil {
+			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 		}
+		if len(errs) > 0 {
+			return vFailed(ctx, errs)
+		}
+		email := emailForm.Email
+		password := emailForm.Password
+		// PHP：邮箱已被占用时返回 code 1（不是 422）。
 		if count, _ := users.CountByEmail(email); count > 0 {
 			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "user.profile.email.existed"),
@@ -154,7 +187,23 @@ func (r *UserController) HandleProfile(ctx httpctx.Context) *web.Response {
 		})
 
 	case "delete":
-		password := ctx.Request().Input("password")
+		// PHP：'password' => required|min:6|max:32，先校验再做管理员判断。
+		deleteForm := struct {
+			Password string `json:"password"`
+		}{Password: ctx.Request().Input("password")}
+		errs, err := vForm(ctx, &deleteForm,
+			rule.Field(&deleteForm.Password,
+				vr.Required("password"),
+				vr.MinString("password", 6),
+				vr.MaxString("password", 32)),
+		)
+		if err != nil {
+			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
+		}
+		if len(errs) > 0 {
+			return vFailed(ctx, errs)
+		}
+		password := deleteForm.Password
 		if user.IsAdmin() {
 			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 				"code": 1, "message": t(ctx, "user.profile.delete.admin"),
@@ -191,12 +240,21 @@ func (r *UserController) SetAvatar(ctx httpctx.Context) *web.Response {
 		})
 	}
 
-	tid := ctx.Request().InputInt("tid")
-	if tid < 0 {
-		return validationFailed(ctx, map[string][]string{
-			"tid": {vInteger(ctx, "tid")},
-		})
+	// PHP：'tid' => required|integer。
+	tidForm := struct {
+		TID string `json:"tid"`
+	}{TID: ctx.Request().Input("tid")}
+	vr := vRules(ctx)
+	errs, err := vForm(ctx, &tidForm,
+		rule.Field(&tidForm.TID, vr.Required("tid"), vr.Integer("tid")),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
+	}
+	tid := ctx.Request().InputInt("tid")
 
 	textures := repo.NewTextureRepository(ctx.Raw())
 	if tid > 0 {
