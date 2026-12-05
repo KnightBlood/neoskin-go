@@ -141,7 +141,7 @@ func (r *OAuthRepository) FindClient(id int) (*OAuthClient, error) {
 // CreateClient 新建客户端，返回自增 id。
 func (r *OAuthRepository) CreateClient(uid int, name, secret, redirect string) (int, error) {
 	stamp := now()
-	id, err := db.Table("oauth_clients").InsertGetID(r.ctx, db.Values{
+	id, err := insertID(r.ctx, "oauth_clients", "id", db.Values{
 		"user_id":                uid,
 		"name":                   name,
 		"secret":                 secret,

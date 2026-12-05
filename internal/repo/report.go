@@ -35,7 +35,7 @@ func NewReportRepository(ctx context.Context) *ReportRepository {
 
 // Insert 新增举报，返回自增 id。
 func (r *ReportRepository) Insert(tid, uploader, reporter int, reason string) (int, error) {
-	id, err := db.Table("reports").InsertGetID(r.ctx, db.Values{
+	id, err := insertID(r.ctx, "reports", "id", db.Values{
 		"tid":       tid,
 		"uploader":  uploader,
 		"reporter":  reporter,

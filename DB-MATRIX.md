@@ -56,6 +56,8 @@ func TestRepositoriesMatrix(t *testing.T) {
 
 ## 3. Go 数据层易错点
 
+- **`InsertGetID` 在 PostgreSQL 上固定拼 `RETURNING "id"`**：本项目的自增主键是 `uid` / `pid` / `tid`，直接用会报 `column "id" does not exist`（CI 的 pgsql 作业就是这样挂的）。仓储统一走 `repo.insertID(ctx, 表, 主键列, values)`：PG 分支用 `Select(列).InsertReturning[int64]`，其余方言走驱动的 `LastInsertId`。
+
 - **不要用自动迁移改结构**：源项目有 17 张表的精确列类型/默认值/索引。表结构只在
   `database/migrations` 里用 schema builder 声明，列类型逐列对齐 PHP 迁移结果；
   已有库（PHP/旧版 Go 安装器建的）由 `schema.HasTable` 幂等跳过。

@@ -58,7 +58,7 @@ func (r *UserRepository) CountByIP(ip string) (int, error) {
 func (r *UserRepository) Insert(email, nickname, password, ip string, score int) (int, error) {
 	stamp := now()
 
-	uid, err := db.Table("users").InsertGetID(r.ctx, db.Values{
+	uid, err := insertID(r.ctx, "users", "uid", db.Values{
 		"email":              email,
 		"nickname":           nickname,
 		"score":              score,
