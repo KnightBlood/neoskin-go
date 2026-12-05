@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"go.laravel.com/validation/rule"
 	nethttp "net/http"
 	"reflect"
 
@@ -51,18 +52,30 @@ func (r *ReportController) Submit(ctx httpctx.Context) *web.Response {
 		return denied
 	}
 
-	tid := ctx.Request().InputInt("tid")
-	reason := ctx.Request().Input("reason")
-	errs := map[string][]string{}
-	if tid <= 0 {
-		errs["tid"] = []string{vRequired(ctx, "tid")}
+	// PHP：'tid' => required|exists:textures，'reason' => required。
+	vr := vRules(ctx)
+	form := struct {
+		TID    string `json:"tid"`
+		Reason string `json:"reason"`
+	}{
+		TID:    ctx.Request().Input("tid"),
+		Reason: ctx.Request().Input("reason"),
 	}
-	if reason == "" {
-		errs["reason"] = []string{vRequired(ctx, "reason")}
+	errs, err := vForm(ctx, &form,
+		rule.Field(&form.TID,
+			vr.Required("tid"),
+			vr.Integer("tid"),
+			vr.Exists("tid", "textures", "tid")),
+		rule.Field(&form.Reason, vr.Required("reason")),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if len(errs) > 0 {
-		return validationFailed(ctx, errs)
+		return vFailed(ctx, errs)
 	}
+	tid := ctx.Request().InputInt("tid")
+	reason := form.Reason
 
 	textures := repo.NewTextureRepository(ctx.Raw())
 	texture, err := textures.FindByTid(tid)
@@ -70,7 +83,7 @@ func (r *ReportController) Submit(ctx httpctx.Context) *web.Response {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if texture == nil {
-		return validationFailed(ctx, map[string][]string{"tid": {vExists(ctx, "tid")}})
+		return vFailOne(ctx, "tid", vMsg(ctx, "exists", "tid"))
 	}
 
 	reports := repo.NewReportRepository(ctx.Raw())
@@ -177,6 +190,24 @@ func (r *ReportController) Review(ctx httpctx.Context) *web.Response {
 		return resp
 	}
 
+	// PHP：'action' => required|in:delete,ban,reject，先校验再查报告。
+	vr := vRules(ctx)
+	form := struct {
+		Action string `json:"action"`
+	}{Action: ctx.Request().Input("action")}
+	errs, verr := vForm(ctx, &form,
+		rule.Field(&form.Action,
+			vr.Required("action"),
+			vr.In("action", "delete", "ban", "reject")),
+	)
+	if verr != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, verr.Error())
+	}
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
+	}
+	action := form.Action
+
 	reportID := ctx.Request().RouteInt("report")
 	reports := repo.NewReportRepository(ctx.Raw())
 	report, err := reports.Find(reportID)
@@ -185,13 +216,6 @@ func (r *ReportController) Review(ctx httpctx.Context) *web.Response {
 	}
 	if report == nil {
 		return ctx.Response().String(nethttp.StatusNotFound, "Not Found")
-	}
-
-	action := ctx.Request().Input("action")
-	if action != "delete" && action != "ban" && action != "reject" {
-		return validationFailed(ctx, map[string][]string{
-			"action": {vIn(ctx, "action")},
-		})
 	}
 
 	options := service.NewOption(ctx.Raw())

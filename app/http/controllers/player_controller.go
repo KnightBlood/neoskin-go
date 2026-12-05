@@ -2,9 +2,9 @@ package controllers
 
 import (
 	"fmt"
+	"go.laravel.com/validation/rule"
 	nethttp "net/http"
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -89,10 +89,26 @@ func (r *PlayerController) Add(ctx httpctx.Context) *web.Response {
 	players := repo.NewPlayerRepository(ctx.Raw())
 	users := repo.NewUserRepository(ctx.Raw())
 
-	name := strings.TrimSpace(ctx.Request().Input("name"))
-	if message := validatePlayerName(ctx, options, "name", name); message != "" {
-		return validationFailed(ctx, map[string][]string{"name": {message}})
+	// PHP：'name' => required|PlayerName|min:..|max:..|unique:players。
+	// 重名仍沿用既有的 code 1 响应（唯一性在下方单独判断）。
+	vr := vRules(ctx)
+	form := struct {
+		Name string `json:"name"`
+	}{Name: strings.TrimSpace(ctx.Request().Input("name"))}
+	errs, err := vForm(ctx, &form,
+		rule.Field(&form.Name,
+			vr.Required("name"),
+			vr.PlayerName(options, form.Name),
+			vr.MinString("name", options.Int("player_name_length_min", 3)),
+			vr.MaxString("name", options.Int("player_name_length_max", 16))),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
+	}
+	name := form.Name
 	if existing, _ := players.FindDetailByName(name); existing != nil {
 		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.player.add.repeated"),
@@ -157,10 +173,25 @@ func (r *PlayerController) Rename(ctx httpctx.Context) *web.Response {
 
 	options := service.NewOption(ctx.Raw())
 	players := repo.NewPlayerRepository(ctx.Raw())
-	name := strings.TrimSpace(ctx.Request().Input("name"))
-	if message := validatePlayerName(ctx, options, "name", name); message != "" {
-		return validationFailed(ctx, map[string][]string{"name": {message}})
+	// PHP：'name' => required|PlayerName|min:..|max:..|Rule::unique('players')->ignore($player)。
+	vr := vRules(ctx)
+	form := struct {
+		Name string `json:"name"`
+	}{Name: strings.TrimSpace(ctx.Request().Input("name"))}
+	errs, err := vForm(ctx, &form,
+		rule.Field(&form.Name,
+			vr.Required("name"),
+			vr.PlayerName(options, form.Name),
+			vr.MinString("name", options.Int("player_name_length_min", 3)),
+			vr.MaxString("name", options.Int("player_name_length_max", 16))),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
+	}
+	name := form.Name
 	if existing, _ := players.FindDetailByName(name); existing != nil && existing.PID != player.PID {
 		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.player.rename.repeated"),
@@ -306,31 +337,17 @@ func currentUser(ctx httpctx.Context) (*model.User, error) {
 	return user, nil
 }
 
-// validatePlayerName 复刻 PHP `Rules\PlayerName` + `min/max` 规则：
-// 空值 → required；规则不符 → user.player.player-name-rule.<rule>；
-// 长度按字符计（等价 PHP mb_strlen）→ min/max.string。返回空串表示通过。
-func validatePlayerName(ctx httpctx.Context, options *service.Option, field, name string) string {
-	minLength := options.Int("player_name_length_min", 3)
-	maxLength := options.Int("player_name_length_max", 16)
-	if name == "" {
-		return vRequired(ctx, field)
+// playerNameRuleMessage 返回玩家名规则不符时的文案
+// （user.player.player-name-rule.<rule>）。
+func playerNameRuleMessage(ctx httpctx.Context, options *service.Option) string {
+	rule := options.Get("player_name_rule")
+	if rule == "" {
+		rule = "official"
 	}
-	if !playerNameAllowed(options, name) {
-		rule := options.Get("player_name_rule")
-		if rule == "" {
-			rule = "official"
-		}
-		return t(ctx, "user.player.player-name-rule."+rule)
-	}
-	length := utf8.RuneCountInString(name)
-	if length < minLength {
-		return vMinString(ctx, field, strconv.Itoa(minLength))
-	}
-	if length > maxLength {
-		return vMaxString(ctx, field, strconv.Itoa(maxLength))
-	}
-	return ""
+	return t(ctx, "user.player.player-name-rule."+rule)
 }
+
+// validatePlayerName 已由 vRuleSet.PlayerName 规则替代（见 validation_rules.go）。
 
 var (
 	officialPlayerName = regexp.MustCompile(`^[A-Za-z0-9_]+$`)

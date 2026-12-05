@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"fmt"
+	"go.laravel.com/validation/rule"
 	nethttp "net/http"
 
 	httpctx "neoskin/app/http/httpctx"
@@ -147,18 +148,27 @@ func (r *ClosetController) Add(ctx httpctx.Context) *web.Response {
 		})
 	}
 
-	tid := ctx.Request().InputInt("tid")
-	name := ctx.Request().Input("name")
-	if tid <= 0 || name == "" {
-		errs := map[string][]string{}
-		if tid <= 0 {
-			errs["tid"] = []string{vRequired(ctx, "tid")}
-		}
-		if name == "" {
-			errs["name"] = []string{vRequired(ctx, "name")}
-		}
-		return validationFailed(ctx, errs)
+	// PHP：'tid' => required|integer，'name' => required。
+	vr := vRules(ctx)
+	form := struct {
+		TID  string `json:"tid"`
+		Name string `json:"name"`
+	}{
+		TID:  ctx.Request().Input("tid"),
+		Name: ctx.Request().Input("name"),
 	}
+	errs, err := vForm(ctx, &form,
+		rule.Field(&form.TID, vr.Required("tid"), vr.Integer("tid")),
+		rule.Field(&form.Name, vr.Required("name")),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
+	}
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
+	}
+	tid := ctx.Request().InputInt("tid")
+	name := form.Name
 
 	options := service.NewOption(ctx.Raw())
 	textures := repo.NewTextureRepository(ctx.Raw())
@@ -222,12 +232,19 @@ func (r *ClosetController) Rename(ctx httpctx.Context) *web.Response {
 	}
 
 	tid := ctx.Request().RouteInt("tid")
-	name := ctx.Request().Input("name")
-	if name == "" {
-		return validationFailed(ctx, map[string][]string{
-			"name": {vRequired(ctx, "name")},
-		})
+	// PHP：'name' => required。
+	vr := vRules(ctx)
+	form := struct {
+		Name string `json:"name"`
+	}{Name: ctx.Request().Input("name")}
+	errs, err := vForm(ctx, &form, rule.Field(&form.Name, vr.Required("name")))
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
+	}
+	name := form.Name
 
 	closet := repo.NewClosetRepository(ctx.Raw())
 	item, err := closet.FindItem(user.UID, tid)

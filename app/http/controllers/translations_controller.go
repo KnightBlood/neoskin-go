@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"encoding/json"
+	"go.laravel.com/validation/rule"
 	nethttp "net/http"
 	"strings"
 
@@ -63,22 +64,29 @@ func (r *TranslationsController) Create(ctx httpctx.Context) *web.Response {
 	if resp != nil {
 		return resp
 	}
-	group := ctx.Request().Input("group")
-	key := ctx.Request().Input("key")
-	text := ctx.Request().Input("text")
-	errs := map[string][]string{}
-	if group == "" {
-		errs["group"] = []string{vRequired(ctx, "group")}
+	// PHP：'group'、'key'、'text' 均为 required|string。
+	vr := vRules(ctx)
+	form := struct {
+		Group string `json:"group"`
+		Key   string `json:"key"`
+		Text  string `json:"text"`
+	}{
+		Group: ctx.Request().Input("group"),
+		Key:   ctx.Request().Input("key"),
+		Text:  ctx.Request().Input("text"),
 	}
-	if key == "" {
-		errs["key"] = []string{vRequired(ctx, "key")}
-	}
-	if text == "" {
-		errs["text"] = []string{vRequired(ctx, "text")}
+	errs, err := vForm(ctx, &form,
+		rule.Field(&form.Group, vr.Required("group")),
+		rule.Field(&form.Key, vr.Required("key")),
+		rule.Field(&form.Text, vr.Required("text")),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if len(errs) > 0 {
-		return validationFailed(ctx, errs)
+		return vFailed(ctx, errs)
 	}
+	group, key, text := form.Group, form.Key, form.Text
 	locale := ctx.Request().Input("lang", "zh_CN")
 	if err := repo.NewLanguageLineRepository(ctx.Raw()).
 		Create(group, key, locale, text); err != nil {
@@ -101,10 +109,19 @@ func (r *TranslationsController) Update(ctx httpctx.Context) *web.Response {
 		return resp
 	}
 	id := ctx.Request().RouteInt("line")
-	text := ctx.Request().Input("text")
-	if text == "" {
-		return validationFailed(ctx, map[string][]string{"text": {vRequired(ctx, "text")}})
+	// PHP：'text' => required|string。
+	vr := vRules(ctx)
+	form := struct {
+		Text string `json:"text"`
+	}{Text: ctx.Request().Input("text")}
+	errs, err := vForm(ctx, &form, rule.Field(&form.Text, vr.Required("text")))
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
+	}
+	text := form.Text
 	locale := ctx.Request().Input("lang", "zh_CN")
 	lines := repo.NewLanguageLineRepository(ctx.Raw())
 	line, err := lines.Find(id)

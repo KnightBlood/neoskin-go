@@ -12,6 +12,7 @@ import (
 
 	httpctx "neoskin/app/http/httpctx"
 
+	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	localeMiddleware "neoskin/app/http/middleware"
@@ -358,10 +359,19 @@ func (r *SkinlibController) Rename(ctx httpctx.Context) *web.Response {
 	if resp != nil {
 		return resp
 	}
-	name := ctx.Request().Input("name")
-	if name == "" {
-		return validationFailed(ctx, map[string][]string{"name": {vRequired(ctx, "name")}})
+	// PHP：'name' => required（配置了 texture_name_regexp 时再加 regex）。
+	vr := vRules(ctx)
+	form := struct {
+		Name string `json:"name"`
+	}{Name: ctx.Request().Input("name")}
+	errs, verr := vForm(ctx, &form, rule.Field(&form.Name, vr.Required("name")))
+	if verr != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, verr.Error())
 	}
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
+	}
+	name := form.Name
 	if err := repo.NewTextureRepository(ctx.Raw()).UpdateName(texture.Tid, name); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -376,12 +386,21 @@ func (r *SkinlibController) Type(ctx httpctx.Context) *web.Response {
 	if resp != nil {
 		return resp
 	}
-	textureType := ctx.Request().Input("type")
-	if textureType != "steve" && textureType != "alex" && textureType != "cape" {
-		return validationFailed(ctx, map[string][]string{
-			"type": {vIn(ctx, "type")},
-		})
+	// PHP：'type' => required|in:steve,alex,cape。
+	vr := vRules(ctx)
+	form := struct {
+		Type string `json:"type"`
+	}{Type: ctx.Request().Input("type")}
+	errs, verr := vForm(ctx, &form,
+		rule.Field(&form.Type, vr.Required("type"), vr.In("type", "steve", "alex", "cape")),
+	)
+	if verr != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, verr.Error())
 	}
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
+	}
+	textureType := form.Type
 	if err := repo.NewTextureRepository(ctx.Raw()).UpdateType(texture.Tid, textureType); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -441,22 +460,33 @@ func (r *SkinlibController) Upload(ctx httpctx.Context) *web.Response {
 	}
 
 	name := strings.TrimSpace(ctx.Request().Input("name"))
-	textureType := ctx.Request().Input("type")
 	publicValue := ctx.Request().Input("public")
-	errs := map[string][]string{}
-	if name == "" {
-		errs["name"] = []string{vRequired(ctx, "name")}
+	// PHP：'name' => required，'type' => required|in:steve,alex,cape，
+	// 'file' => required|mimes:png|max:<max_upload_file_size>。
+	vr := vRules(ctx)
+	form := struct {
+		Name string `json:"name"`
+		Type string `json:"type"`
+	}{
+		Name: name,
+		Type: ctx.Request().Input("type"),
 	}
-	if textureType != "steve" && textureType != "alex" && textureType != "cape" {
-		errs["type"] = []string{vIn(ctx, "type")}
+	errs, verr := vForm(ctx, &form,
+		rule.Field(&form.Name, vr.Required("name")),
+		rule.Field(&form.Type, vr.Required("type"), vr.In("type", "steve", "alex", "cape")),
+	)
+	if verr != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, verr.Error())
 	}
+	name = form.Name
+	textureType := form.Type
 
 	upload, fileErr := ctx.Request().File("file")
 	if fileErr != nil || upload == nil {
-		errs["file"] = []string{vRequired(ctx, "file")}
+		errs.Add("file", vMsg(ctx, "required", "file"))
 	}
 	if len(errs) > 0 {
-		return validationFailed(ctx, errs)
+		return vFailed(ctx, errs)
 	}
 
 	data, err := os.ReadFile(upload.File())
@@ -474,7 +504,7 @@ func (r *SkinlibController) Upload(ctx httpctx.Context) *web.Response {
 
 	image, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
-		return validationFailed(ctx, map[string][]string{"file": {vMimes(ctx, "file", "png")}})
+		return vFailOne(ctx, "file", vMsg(ctx, "mimes", "file", "values", "png"))
 	}
 	width := image.Bounds().Dx()
 	height := image.Bounds().Dy()

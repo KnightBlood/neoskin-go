@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	laravelhash "go.laravel.com/hash"
+	"go.laravel.com/validation/rule"
 	"net"
 	nethttp "net/http"
 	"net/url"
@@ -126,32 +127,43 @@ func (r *SetupController) Finish(ctx httpctx.Context) *web.Response {
 		return lockedResponse(ctx)
 	}
 
-	email := strings.TrimSpace(ctx.Request().Input("email"))
-	nickname := strings.TrimSpace(ctx.Request().Input("nickname"))
-	password := ctx.Request().Input("password")
-	confirmation := ctx.Request().Input("password_confirmation")
-	siteName := strings.TrimSpace(ctx.Request().Input("site_name"))
-
-	errs := map[string][]string{}
-	if email == "" {
-		errs["email"] = []string{vRequired(ctx, "email")}
-	} else if !strings.Contains(email, "@") {
-		errs["email"] = []string{vEmail(ctx, "email")}
+	// PHP：
+	//   'email' => required|email，'nickname' => required，
+	//   'password' => required|min:8|max:32|confirmed，'site_name' => required。
+	vr := vRules(ctx)
+	form := struct {
+		Email                string `json:"email"`
+		Nickname             string `json:"nickname"`
+		Password             string `json:"password"`
+		PasswordConfirmation string `json:"password_confirmation"`
+		SiteName             string `json:"site_name"`
+	}{
+		Email:                strings.TrimSpace(ctx.Request().Input("email")),
+		Nickname:             strings.TrimSpace(ctx.Request().Input("nickname")),
+		Password:             ctx.Request().Input("password"),
+		PasswordConfirmation: ctx.Request().Input("password_confirmation"),
+		SiteName:             strings.TrimSpace(ctx.Request().Input("site_name")),
 	}
-	if nickname == "" {
-		errs["nickname"] = []string{vRequired(ctx, "nickname")}
-	}
-	if message := vPasswordMessage(ctx, "password", password, 8, 32); message != "" {
-		errs["password"] = []string{message}
-	} else if password != confirmation {
-		errs["password"] = []string{vConfirmed(ctx, "password")}
-	}
-	if siteName == "" {
-		errs["site_name"] = []string{vRequired(ctx, "site_name")}
+	errs, err := vForm(ctx, &form,
+		rule.Field(&form.Email, vr.Required("email"), vr.Email("email")),
+		rule.Field(&form.Nickname, vr.Required("nickname")),
+		rule.Field(&form.Password,
+			vr.Required("password"),
+			vr.MinString("password", 8),
+			vr.MaxString("password", 32),
+			vr.Confirmed("password")),
+		rule.Field(&form.SiteName, vr.Required("site_name")),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if len(errs) > 0 {
-		return validationFailed(ctx, errs)
+		return vFailed(ctx, errs)
 	}
+	email := form.Email
+	nickname := form.Nickname
+	password := form.Password
+	siteName := form.SiteName
 
 	conn, err := openSetupConnection(envFileValues(".env"))
 	if err != nil {

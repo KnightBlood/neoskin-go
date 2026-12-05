@@ -2,6 +2,7 @@ package controllers
 
 import (
 	laravelhash "go.laravel.com/hash"
+	"go.laravel.com/validation/rule"
 	nethttp "net/http"
 
 	httpctx "neoskin/app/http/httpctx"
@@ -56,17 +57,25 @@ func (r *AdminUsersController) Email(ctx httpctx.Context) *web.Response {
 		return resp
 	}
 
-	email := ctx.Request().Input("email")
-	if email == "" {
-		return validationFailed(ctx, map[string][]string{"email": {vRequired(ctx, "email")}})
+	// PHP：'email' => required|email|Rule::unique('users')->ignore($user)。
+	vr := vRules(ctx)
+	form := struct {
+		Email string `json:"email"`
+	}{Email: ctx.Request().Input("email")}
+	errs, err := vForm(ctx, &form,
+		rule.Field(&form.Email,
+			vr.Required("email"),
+			vr.Email("email"),
+			vr.UniqueIgnoring("email", "users", "email", "uid", target.UID)),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
+	}
+	email := form.Email
 	users := repo.NewUserRepository(ctx.Raw())
-	if count, _ := users.CountByEmail(email); count > 0 &&
-		(email != target.Email) {
-		return validationFailed(ctx, map[string][]string{
-			"email": {vUnique(ctx, "email")},
-		})
-	}
 	if err := users.UpdateEmail(target.UID, email); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -79,12 +88,21 @@ func (r *AdminUsersController) Nickname(ctx httpctx.Context) *web.Response {
 	if resp != nil {
 		return resp
 	}
-	nickname := ctx.Request().Input("nickname")
-	if nickname == "" {
-		return validationFailed(ctx, map[string][]string{
-			"nickname": {vRequired(ctx, "nickname")},
-		})
+	// PHP：'nickname' => required|string。
+	vr := vRules(ctx)
+	form := struct {
+		Nickname string `json:"nickname"`
+	}{Nickname: ctx.Request().Input("nickname")}
+	errs, err := vForm(ctx, &form,
+		rule.Field(&form.Nickname, vr.Required("nickname")),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
+	}
+	nickname := form.Nickname
 	if err := repo.NewUserRepository(ctx.Raw()).UpdateNickname(target.UID, nickname); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -97,12 +115,24 @@ func (r *AdminUsersController) Password(ctx httpctx.Context) *web.Response {
 	if resp != nil {
 		return resp
 	}
-	password := ctx.Request().Input("password")
-	if message := vPasswordMessage(ctx, "password", password, 8, 16); message != "" {
-		return validationFailed(ctx, map[string][]string{
-			"password": {message},
-		})
+	// PHP：'password' => required|string|min:8|max:16。
+	vr := vRules(ctx)
+	form := struct {
+		Password string `json:"password"`
+	}{Password: ctx.Request().Input("password")}
+	errs, err := vForm(ctx, &form,
+		rule.Field(&form.Password,
+			vr.Required("password"),
+			vr.MinString("password", 8),
+			vr.MaxString("password", 16)),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
+	}
+	password := form.Password
 	hashed, err := laravelhash.Make(ctx.Raw(), password)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -119,13 +149,23 @@ func (r *AdminUsersController) Permission(ctx httpctx.Context) *web.Response {
 	if resp != nil {
 		return resp
 	}
-	permission := ctx.Request().InputInt("permission", 99)
-	if permission != model.PermissionBanned && permission != model.PermissionNormal &&
-		permission != model.PermissionAdmin {
-		return validationFailed(ctx, map[string][]string{
-			"permission": {vIn(ctx, "permission")},
-		})
+	// PHP：'permission' => required|Rule::in([BANNED, NORMAL, ADMIN])。
+	vr := vRules(ctx)
+	form := struct {
+		Permission string `json:"permission"`
+	}{Permission: ctx.Request().Input("permission")}
+	errs, err := vForm(ctx, &form,
+		rule.Field(&form.Permission,
+			vr.Required("permission"),
+			vr.In("permission", "0", "1", "2")),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
+	}
+	permission := ctx.Request().InputInt("permission", 99)
 	if permission == model.PermissionAdmin && admin.Permission < model.PermissionSuper {
 		return ctx.Response().String(nethttp.StatusForbidden, "Forbidden")
 	}

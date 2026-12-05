@@ -1,56 +1,11 @@
 package controllers
 
 import (
-	"fmt"
-	"net/http"
-	"sort"
-
 	httpctx "neoskin/app/http/httpctx"
-
-	"go.laravel.com/web"
 
 	"neoskin/internal/i18n"
 	"neoskin/internal/service"
 )
-
-// validationFailed 生成与 Laravel ValidationException 一致的 422 JSON：
-//
-//	{"message": "<首条错误>[ (and N more errors)]", "errors": {"field": ["msg", ...]}}
-//
-// message 取首条校验消息；多于一条时追加 "(and :count more errors)"，对应
-// Illuminate\Validation\ValidationException::summarize（语言包未提供该文案的
-// 翻译，PHP 同样保持英文）。PHP 的首条消息取规则声明顺序，Go 调用方以 map
-// 传参，这里按字段名排序保证确定性——仅在多个字段同时失败时可能选中不同的
-// 首条消息（每条字段消息本身与 PHP 一致）。
-func validationFailed(ctx httpctx.Context, errors map[string][]string) *web.Response {
-	fields := make([]string, 0, len(errors))
-	total := 0
-	for field, messages := range errors {
-		if len(messages) == 0 {
-			continue
-		}
-		fields = append(fields, field)
-		total += len(messages)
-	}
-	sort.Strings(fields)
-
-	message := ""
-	if len(fields) > 0 {
-		message = errors[fields[0]][0]
-	}
-	if total > 1 {
-		plural := "errors"
-		if total-1 == 1 {
-			plural = "error"
-		}
-		message += fmt.Sprintf(" (and %d more %s)", total-1, plural)
-	}
-
-	return ctx.Response().Json(http.StatusUnprocessableEntity, httpctx.Json{
-		"message": message,
-		"errors":  errors,
-	})
-}
 
 // vMsg 按 Laravel Validator::makeReplacements 的语义生成校验消息：
 // 文案取自 resources/lang/<locale>/validation.yml，`:attribute` 使用
@@ -71,73 +26,6 @@ func validationMessage(translator *i18n.Translator, rule, field string, params .
 		pairs[params[index]] = params[index+1]
 	}
 	return translator.Trans("validation."+rule, pairs)
-}
-
-func vRequired(ctx httpctx.Context, field string) string {
-	return vMsg(ctx, "required", field)
-}
-
-func vEmail(ctx httpctx.Context, field string) string {
-	return vMsg(ctx, "email", field)
-}
-
-func vUnique(ctx httpctx.Context, field string) string {
-	return vMsg(ctx, "unique", field)
-}
-
-func vIn(ctx httpctx.Context, field string) string {
-	return vMsg(ctx, "in", field)
-}
-
-func vExists(ctx httpctx.Context, field string) string {
-	return vMsg(ctx, "exists", field)
-}
-
-func vInteger(ctx httpctx.Context, field string) string {
-	return vMsg(ctx, "integer", field)
-}
-
-func vBoolean(ctx httpctx.Context, field string) string {
-	return vMsg(ctx, "boolean", field)
-}
-
-func vURL(ctx httpctx.Context, field string) string {
-	return vMsg(ctx, "url", field)
-}
-
-func vConfirmed(ctx httpctx.Context, field string) string {
-	return vMsg(ctx, "confirmed", field)
-}
-
-func vMinString(ctx httpctx.Context, field, min string) string {
-	return vMsg(ctx, "min.string", field, "min", min)
-}
-
-func vMaxString(ctx httpctx.Context, field, max string) string {
-	return vMsg(ctx, "max.string", field, "max", max)
-}
-
-func vSizeString(ctx httpctx.Context, field, size string) string {
-	return vMsg(ctx, "size.string", field, "size", size)
-}
-
-// vPasswordMessage 复刻 Laravel `required|min:N|max:M` 的字符串规则行为：
-// 空值只报 required（required 失败后其余规则不再执行），过短报 min.string，
-// 过长报 max.string。
-func vPasswordMessage(ctx httpctx.Context, field, value string, min, max int) string {
-	switch {
-	case value == "":
-		return vRequired(ctx, field)
-	case len([]rune(value)) < min:
-		return vMinString(ctx, field, fmt.Sprint(min))
-	case len([]rune(value)) > max:
-		return vMaxString(ctx, field, fmt.Sprint(max))
-	}
-	return ""
-}
-
-func vMimes(ctx httpctx.Context, field, values string) string {
-	return vMsg(ctx, "mimes", field, "values", values)
 }
 
 // vCaptcha 对应 PHP Rules\Captcha::message：配置了 reCAPTCHA secret 时用

@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"go.laravel.com/validation/rule"
 	"html"
 	nethttp "net/http"
 	"os"
@@ -117,7 +118,7 @@ func (r *PluginController) Upload(ctx httpctx.Context) *web.Response {
 	}
 	upload, err := ctx.Request().File("file")
 	if err != nil || upload == nil {
-		return validationFailed(ctx, map[string][]string{"file": {vRequired(ctx, "file")}})
+		return vFailOne(ctx, "file", vMsg(ctx, "required", "file"))
 	}
 	manager := plugin.NewManager("", service.NewOption(ctx.Raw()))
 	if err := manager.ExtractZip(upload.File()); err != nil {
@@ -132,13 +133,21 @@ func (r *PluginController) Wget(ctx httpctx.Context) *web.Response {
 	if resp != nil {
 		return resp
 	}
-	url := strings.TrimSpace(ctx.Request().Input("url"))
-	if url == "" {
-		return validationFailed(ctx, map[string][]string{"url": {vRequired(ctx, "url")}})
+	// PHP：'url' => required|url。
+	vr := vRules(ctx)
+	form := struct {
+		URL string `json:"url"`
+	}{URL: strings.TrimSpace(ctx.Request().Input("url"))}
+	errs, verr := vForm(ctx, &form,
+		rule.Field(&form.URL, vr.Required("url"), vr.URL("url")),
+	)
+	if verr != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, verr.Error())
 	}
-	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-		return validationFailed(ctx, map[string][]string{"url": {vURL(ctx, "url")}})
+	if len(errs) > 0 {
+		return vFailed(ctx, errs)
 	}
+	url := form.URL
 	file, err := os.CreateTemp("", "neoskin-plugin-*.zip")
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())

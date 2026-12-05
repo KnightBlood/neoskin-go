@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"encoding/json"
+	"go.laravel.com/validation/rule"
 	"html"
 	nethttp "net/http"
 	"regexp"
@@ -168,26 +169,48 @@ func (r *NotificationController) Send(ctx httpctx.Context) *web.Response {
 	if resp != nil {
 		return resp
 	}
-	receiver := ctx.Request().Input("receiver")
-	title := ctx.Request().Input("title")
-	content := ctx.Request().Input("content")
-	errs := map[string][]string{}
-	switch receiver {
-	case "":
-		errs["receiver"] = []string{vRequired(ctx, "receiver")}
-	case "all", "normal", "uid", "email":
-	default:
-		errs["receiver"] = []string{vIn(ctx, "receiver")}
+	// PHP：
+	//   'receiver' => required|in:all,normal,uid,email
+	//   'uid'      => required_if:receiver,uid|nullable|integer|exists:users
+	//   'email'    => required_if:receiver,email|nullable|email|exists:users
+	//   'title'    => required|max:20
+	vr := vRules(ctx)
+	form := struct {
+		Receiver string `json:"receiver"`
+		UID      string `json:"uid"`
+		Email    string `json:"email"`
+		Title    string `json:"title"`
+	}{
+		Receiver: ctx.Request().Input("receiver"),
+		UID:      ctx.Request().Input("uid"),
+		Email:    ctx.Request().Input("email"),
+		Title:    ctx.Request().Input("title"),
 	}
-	// PHP：'title' => required|max:20。
-	if title == "" {
-		errs["title"] = []string{vRequired(ctx, "title")}
-	} else if len([]rune(title)) > 20 {
-		errs["title"] = []string{vMaxString(ctx, "title", "20")}
+	errs, err := vForm(ctx, &form,
+		rule.Field(&form.Receiver,
+			vr.Required("receiver"),
+			vr.In("receiver", "all", "normal", "uid", "email")),
+		rule.Field(&form.UID,
+			rule.When(form.Receiver == "uid", vr.Required("uid")),
+			vr.Integer("uid"),
+			vr.Exists("uid", "users", "uid")),
+		rule.Field(&form.Email,
+			rule.When(form.Receiver == "email", vr.Required("email")),
+			vr.Email("email"),
+			vr.Exists("email", "users", "email")),
+		rule.Field(&form.Title,
+			vr.Required("title"),
+			vr.MaxString("title", 20)),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if len(errs) > 0 {
-		return validationFailed(ctx, errs)
+		return vFailed(ctx, errs)
 	}
+	receiver := form.Receiver
+	title := form.Title
+	content := ctx.Request().Input("content")
 
 	uid := ctx.Request().InputInt("uid")
 	email := ctx.Request().Input("email")

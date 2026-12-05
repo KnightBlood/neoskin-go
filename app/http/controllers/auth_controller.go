@@ -4,8 +4,10 @@ import (
 	"fmt"
 	laravelhash "go.laravel.com/hash"
 	nethttp "net/http"
-	"regexp"
 	"strings"
+
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 
 	httpctx "neoskin/app/http/httpctx"
 
@@ -41,42 +43,63 @@ func (r *AuthController) LoginPage(ctx httpctx.Context) *web.Response {
 
 // Login 处理 POST /auth/login（JSON / form / query）。
 func (r *AuthController) Login(ctx httpctx.Context) *web.Response {
-	identification := strings.TrimSpace(ctx.Request().Input("identification"))
-	password := ctx.Request().Input("password")
-
-	errs := map[string][]string{}
-	if identification == "" {
-		errs["identification"] = []string{vRequired(ctx, "identification")}
+	vr := vRules(ctx)
+	form := struct {
+		Identification string `json:"identification"`
+		Password       string `json:"password"`
+	}{
+		Identification: strings.TrimSpace(ctx.Request().Input("identification")),
+		Password:       ctx.Request().Input("password"),
 	}
-	if password == "" {
-		errs["password"] = []string{vRequired(ctx, "password")}
+	// PHP：'identification' => required，'password' => required|min:6|max:32。
+	errs, err := vForm(ctx, &form,
+		rule.Field(&form.Identification, vr.Required("identification")),
+		rule.Field(&form.Password,
+			vr.Required("password"),
+			vr.MinString("password", 6),
+			vr.MaxString("password", 32)),
+	)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if len(errs) > 0 {
-		return validationFailed(ctx, errs)
+		return vFailed(ctx, errs)
 	}
+
+	identification := form.Identification
+	password := form.Password
 
 	users := repo.NewUserRepository(ctx.Raw())
 	players := repo.NewPlayerRepository(ctx.Raw())
 
-	var err error
+	var findErr error
 
 	// PHP：同一 IP 登录失败超过 3 次后要求验证码（本地验证码或 reCAPTCHA）。
 	loginFails := captcha.LoginFails().Count(ctx.Request().Ip())
 	if loginFails > captchaRequiredFails {
 		options := service.NewOption(ctx.Raw())
-		if !verifyCaptcha(ctx, options, ctx.Request().Input("captcha")) {
-			return validationFailed(ctx, map[string][]string{
-				"captcha": {vCaptcha(ctx, options)},
-			})
+		captchaForm := struct {
+			Captcha string `json:"captcha"`
+		}{Captcha: strings.TrimSpace(ctx.Request().Input("captcha"))}
+		captchaErrs, captchaErr := vForm(ctx, &captchaForm,
+			rule.Field(&captchaForm.Captcha,
+				vr.Required("captcha"),
+				vr.Captcha(options, captchaForm.Captcha)),
+		)
+		if captchaErr != nil {
+			return ctx.Response().String(nethttp.StatusInternalServerError, captchaErr.Error())
+		}
+		if len(captchaErrs) > 0 {
+			return vFailed(ctx, captchaErrs)
 		}
 	}
 
 	var user *model.User
 	if strings.Contains(identification, "@") {
-		user, err = users.FindByEmail(identification)
+		user, findErr = users.FindByEmail(identification)
 	} else {
-		player, findErr := players.FindDetailByName(identification)
-		err = findErr
+		player, detailErr := players.FindDetailByName(identification)
+		findErr = detailErr
 		if player != nil {
 			if player.Permission == model.PermissionBanned {
 				return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
@@ -84,11 +107,11 @@ func (r *AuthController) Login(ctx httpctx.Context) *web.Response {
 					"data": httpctx.Json{"login_fails": loginFails},
 				})
 			}
-			user, err = users.FindByID(player.UID)
+			user, findErr = users.FindByID(player.UID)
 		}
 	}
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
+	if findErr != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, findErr.Error())
 	}
 
 	if user == nil {
@@ -201,53 +224,71 @@ func (r *AuthController) RegisterPage(ctx httpctx.Context) *web.Response {
 
 // Register 处理 POST /auth/register。
 func (r *AuthController) Register(ctx httpctx.Context) *web.Response {
-	email := strings.TrimSpace(ctx.Request().Input("email"))
-	password := ctx.Request().Input("password")
-	captchaInput := strings.TrimSpace(ctx.Request().Input("captcha"))
-	playerName := strings.TrimSpace(ctx.Request().Input("player_name"))
-	nickname := strings.TrimSpace(ctx.Request().Input("nickname"))
-
 	options := service.NewOption(ctx.Raw())
 	users := repo.NewUserRepository(ctx.Raw())
 	players := repo.NewPlayerRepository(ctx.Raw())
 
 	withPlayer := options.Bool("register_with_player_name", true)
-	errs := map[string][]string{}
-	// PHP：'email' => required|email|unique:users（唯一性在下方单独检查）。
-	if email == "" {
-		errs["email"] = []string{vRequired(ctx, "email")}
-	} else if !regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`).MatchString(email) {
-		errs["email"] = []string{vEmail(ctx, "email")}
-	}
-	// PHP：'password' => required|min:8|max:32。
-	if message := vPasswordMessage(ctx, "password", password, 8, 32); message != "" {
-		errs["password"] = []string{message}
+
+	vr := vRules(ctx)
+	form := struct {
+		Email      string `json:"email"`
+		Password   string `json:"password"`
+		Captcha    string `json:"captcha"`
+		PlayerName string `json:"player_name"`
+		Nickname   string `json:"nickname"`
+	}{
+		Email:      strings.TrimSpace(ctx.Request().Input("email")),
+		Password:   ctx.Request().Input("password"),
+		Captcha:    strings.TrimSpace(ctx.Request().Input("captcha")),
+		PlayerName: strings.TrimSpace(ctx.Request().Input("player_name")),
+		Nickname:   strings.TrimSpace(ctx.Request().Input("nickname")),
 	}
 
+	// PHP：'email' => required|email|unique:users，
+	// 'password' => required|min:8|max:32，'captcha' => [required, Captcha]，
+	// 再按 register_with_player_name 追加 player_name 或 nickname。字段声明顺序
+	// 与 PHP 的规则数组一致，因此首条错误也一致。
+	fields := []validation.FieldRules{
+		rule.Field(&form.Email,
+			vr.Required("email"),
+			vr.Email("email"),
+			vr.Unique("email", "users", "email")),
+		rule.Field(&form.Password,
+			vr.Required("password"),
+			vr.MinString("password", 8),
+			vr.MaxString("password", 32)),
+		rule.Field(&form.Captcha,
+			vr.Required("captcha"),
+			vr.Captcha(options, form.Captcha)),
+	}
 	if withPlayer {
-		if message := validatePlayerName(ctx, options, "player_name", playerName); message != "" {
-			errs["player_name"] = []string{message}
-		}
-	} else if nickname == "" {
-		errs["nickname"] = []string{vRequired(ctx, "nickname")}
-	} else if len([]rune(nickname)) > 255 {
-		// PHP：'nickname' => required|max:255。
-		errs["nickname"] = []string{vMaxString(ctx, "nickname", "255")}
+		minLength := options.Int("player_name_length_min", 3)
+		maxLength := options.Int("player_name_length_max", 16)
+		fields = append(fields, rule.Field(&form.PlayerName,
+			vr.Required("player_name"),
+			vr.PlayerName(options, form.PlayerName),
+			vr.MinString("player_name", minLength),
+			vr.MaxString("player_name", maxLength)))
+	} else {
+		fields = append(fields, rule.Field(&form.Nickname,
+			vr.Required("nickname"),
+			vr.MaxString("nickname", 255)))
 	}
 
-	if !verifyCaptcha(ctx, options, captchaInput) {
-		errs["captcha"] = []string{vCaptcha(ctx, options)}
+	errs, err := vForm(ctx, &form, fields...)
+	if err != nil {
+		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-
 	if len(errs) > 0 {
-		return validationFailed(ctx, errs)
+		return vFailed(ctx, errs)
 	}
 
-	if count, _ := users.CountByEmail(email); count > 0 {
-		return validationFailed(ctx, map[string][]string{
-			"email": {vUnique(ctx, "email")},
-		})
-	}
+	email := form.Email
+	password := form.Password
+	playerName := form.PlayerName
+	nickname := form.Nickname
+
 	if withPlayer {
 		if existing, _ := players.FindDetailByName(playerName); existing != nil {
 			return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{

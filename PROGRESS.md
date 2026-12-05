@@ -1,7 +1,7 @@
 # NeoSkinGo — 进度快照
 
 > 每次会话结束更新本文件，并在回复末尾给出「进度」一行。
-> 最后更新：2026-12-05（数据层 + 密码哈希 / 文件存储 / 缓存全部走框架）。
+> 最后更新：2026-12-05（数据层 + 工具层 + 校验全部走框架）。
 > 仓库：<https://github.com/KnightBlood/neoskin-go>
 
 ## 0. 框架迁移（2026-12-03 ~ 12-05，已完成）
@@ -32,6 +32,28 @@
 | 缓存 | `app/facades` 里 60 行进程内 map 缓存 | 框架 `go.laravel.com/cache`（默认 `memory` store） |
 
 > `internal/storage` 与 `app/facades.Cache` 已删除；`internal/php` 只保留 PHP 时间格式与 SHA-256。
+
+## 0.6 校验收口（2026-12-05）
+
+18 个控制器的手写校验（`vRequired`/`vEmail`/`vIn` 等 15 个助手、60+ 调用点）全部改为
+框架 `go.laravel.com/validation` 引擎：
+
+- 新增 `app/http/controllers/validation_rules.go`：`vRules(ctx)` 规则集
+  （Required/Email/Integer/Boolean/URL/Confirmed/In/MinString/MaxString/
+  SizeString/Unique/Exists/UniqueIgnoring/Captcha/PlayerName/Func）+ `vForm`
+  （结构体字段校验，框架负责隐式规则短路、字段顺序与错误收集）+ `vFailed`
+  （渲染成与 Laravel `ValidationException` 一致的 422 JSON，首条消息按字段
+  声明顺序，`summarize` 语义不变）。
+- 文案仍取自 `resources/lang/<locale>/validation.yml`（`vMsg` 未动），422 JSON
+  逐字兼容 PHP；数据库规则（`unique:users` 等）由框架执行 SQL 计数。
+- `Rules\PlayerName` 转成 `vr.PlayerName` 校验规则，与 required/min/max 共享
+  字段顺序；`Rules\Captcha` 转成 `vr.Captcha`（required 失败后不再消费验证码，
+  与 PHP 一致）。
+- `validation.go` 只保留 `vMsg`/`validationMessage`（纯文案生成）与 `vCaptcha`
+  消息选择；旧的手写助手与 `validationFailed`（map 排序语义）已删除。
+- E2E 新增 `tests/e2e/register_validation_test.go`：注册校验 422 文案与
+  `unique:users` 数据库规则断言。
+- 验证：`go build/vet/test ./...` 全绿（含 tests/e2e）。
 
 ## 1. 总览
 
