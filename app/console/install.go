@@ -7,9 +7,9 @@ import (
 
 	laravel "go.laravel.com"
 	"go.laravel.com/console"
+	"go.laravel.com/db"
 
-	"neoskin/internal/db"
-	"neoskin/internal/runtime"
+	"neoskin/database/migrations"
 )
 
 // InstallCommand 对应 PHP 安装向导里的建表步骤（幂等）。
@@ -26,20 +26,16 @@ func (InstallCommand) Description() string {
 	return "创建 NeoSkin 的数据库表（幂等，可重复执行）"
 }
 
-// Run 执行建表。
+// Run 执行建表：走框架的 migrate 机制，schema builder 生成各方言 DDL。
 func (InstallCommand) Run(ctx context.Context, c *console.Console) error {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return fmt.Errorf("连接数据库失败：%w", err)
-	}
-	defer conn.Close()
+	conn := db.From(ctx)
 
-	created, err := db.NewInstaller(conn, dialect).Install(ctx)
+	ran, err := db.Migrator{DB: conn, Migrations: migrations.All}.Migrate(ctx)
 	if err != nil {
 		return fmt.Errorf("建表失败：%w", err)
 	}
 
-	c.Successf("数据库就绪（方言 %s，新建 %d 张表）", dialect.Name, created)
+	c.Successf("数据库就绪（方言 %s，执行 %d 个迁移）", conn.Dialect(), ran)
 
 	return nil
 }
