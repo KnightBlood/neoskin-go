@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"go.laravel.com/db"
+
 	"neoskin/internal/model"
 	"neoskin/internal/php"
 	models "neoskin/models"
@@ -22,6 +24,33 @@ type base struct {
 // Context 返回构造仓储时传入的上下文，供需要转交给其他仓储的代码使用
 // （例如 auth 用同一个请求上下文构造 OAuthRepository）。
 func (b base) Context() context.Context { return b.ctx }
+
+// insertID 写入一行并返回自增主键。
+//
+// 不能直接用框架的 InsertGetID：它在 PostgreSQL 分支固定拼 `RETURNING "id"`，
+// 而本项目的自增主键有 uid / pid / tid / id 四种（PHP 侧表结构定死），
+// 主键不叫 id 时那条语句会报 `column "id" does not exist`。
+//
+// 因此按方言分路：PostgreSQL 用 InsertReturning 指定主键列（它走 RETURNING），
+// MySQL / MariaDB / SQLite 用 InsertGetID（走驱动层的 LastInsertId，与列名无关）。
+// 这条差异在 DB-MATRIX.md 的「已知差异」里有记录。
+func insertID(ctx context.Context, table, column string, values db.Values) (int, error) {
+	if db.From(ctx).Dialect() == db.Postgres {
+		id, err := db.Table(table).Select(column).InsertReturning[int64](ctx, values)
+		if err != nil {
+			return 0, err
+		}
+
+		return int(id), nil
+	}
+
+	id, err := db.Table(table).InsertGetID(ctx, values)
+	if err != nil {
+		return 0, err
+	}
+
+	return int(id), nil
+}
 
 // timeText 把框架读出的时间格式化成 PHP 的 `Y-m-d H:i:s`。
 //

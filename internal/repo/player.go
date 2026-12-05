@@ -86,7 +86,7 @@ func (r *PlayerRepository) Insert(uid int, name string) (int, error) {
 
 // InsertWithSkin 新建玩家并指定 tid_skin。
 func (r *PlayerRepository) InsertWithSkin(uid int, name string, tidSkin int) (int, error) {
-	pid, err := db.Table("players").InsertGetID(r.ctx, db.Values{
+	pid, err := insertID(r.ctx, "players", "pid", db.Values{
 		"uid":           uid,
 		"name":          name,
 		"tid_skin":      tidSkin,

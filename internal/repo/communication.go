@@ -69,7 +69,7 @@ func (row CommunicationRow) values() db.Values {
 
 // Insert 新建通信，返回自增 id。
 func (r *CommunicationRepository) Insert(row CommunicationRow) (int, error) {
-	id, err := db.Table("communications").InsertGetID(r.ctx, row.values())
+	id, err := insertID(r.ctx, "communications", "id", row.values())
 	if err != nil {
 		return 0, err
 	}

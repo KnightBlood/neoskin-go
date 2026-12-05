@@ -58,7 +58,7 @@ func (r *TextureRepository) DeleteByTid(tid int) error {
 // Insert 新增纹理（上传/测试用），返回 tid。
 func (r *TextureRepository) Insert(name, textureType, hash string, size, uploader int,
 	isPublic bool, uploadAt string) (int, error) {
-	tid, err := db.Table("textures").InsertGetID(r.ctx, db.Values{
+	tid, err := insertID(r.ctx, "textures", "tid", db.Values{
 		"name":      name,
 		"type":      textureType,
 		"hash":      hash,
