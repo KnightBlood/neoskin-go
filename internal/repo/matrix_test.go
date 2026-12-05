@@ -1,49 +1,32 @@
 package repo
 
 import (
-	"context"
 	"fmt"
-	"os"
 	"testing"
 	"time"
 
-	"neoskin/internal/db"
+	"neoskin/internal/dbtest"
 	"neoskin/internal/php"
 )
 
 // TestRepositoriesMatrix 在真实数据库上验证仓储层的方言差异（自增回填/时间戳/布尔）。
+//
+// CI 的 db-matrix 作业通过 DB_CONNECTION / DB_* 指定 mysql / mariadb / pgsql；
+// 未配置真实库时自动跳过，本地只跑 TestRepositoriesSQLite。
 func TestRepositoriesMatrix(t *testing.T) {
-	switch os.Getenv("DB_CONNECTION") {
-	case "mysql", "mariadb", "pgsql", "sqlsrv":
-	default:
-		t.Skip("DB_CONNECTION 不是 mysql/mariadb/pgsql/sqlsrv")
-	}
+	ctx, dialect := dbtest.OpenFromEnv(t)
 
-	conn, dialect, err := db.OpenFromEnv(os.Getenv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-
-	installer := db.NewInstaller(conn, dialect)
-	if err := installer.DropAll(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := installer.Install(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-
-	users := NewUserRepository(conn, dialect)
+	users := NewUserRepository(ctx)
 	password, err := php.HashPassword("secret123", 4)
 	if err != nil {
 		t.Fatal(err)
 	}
-	email := fmt.Sprintf("repo-%d@%s.local", time.Now().UnixNano(), dialect.Name)
+	email := fmt.Sprintf("repo-%d@matrix.local", time.Now().UnixNano())
 	uid, err := users.Insert(email, "Matrix", password, "127.0.0.1", 1000)
 	if err != nil {
 		t.Fatalf("insert user: %v", err)
 	}
-	defer users.DeleteWithPlayers(uid)
+	t.Cleanup(func() { _ = users.DeleteWithPlayers(uid) })
 
 	user, err := users.FindByEmail(email)
 	if err != nil || user == nil {
@@ -52,20 +35,23 @@ func TestRepositoriesMatrix(t *testing.T) {
 	if !php.VerifyPassword(user.Password, "secret123") {
 		t.Fatal("password verify failed")
 	}
+	if user.RegisterAt == "" || user.LastSignAt == "" {
+		t.Fatalf("时间列未回读（dialect=%s）: %+v", dialect, user)
+	}
 
-	players := NewPlayerRepository(conn, dialect)
+	players := NewPlayerRepository(ctx)
 	pid, err := players.Insert(uid, "MatrixPlayer")
 	if err != nil {
 		t.Fatalf("insert player: %v", err)
 	}
 
-	textures := NewTextureRepository(conn, dialect)
+	textures := NewTextureRepository(ctx)
 	hash := php.Sha256Hex([]byte(email))
 	tid, err := textures.Insert("Matrix skin", "alex", hash, 1, uid, true, php.Now())
 	if err != nil {
 		t.Fatalf("insert texture: %v", err)
 	}
-	defer textures.DeleteByTid(tid)
+	t.Cleanup(func() { _ = textures.DeleteByTid(tid) })
 
 	if err := players.UpdateTextures(pid, tid, 0); err != nil {
 		t.Fatalf("update textures: %v", err)

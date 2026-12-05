@@ -20,7 +20,6 @@ import (
 	"neoskin/internal/php"
 	"neoskin/internal/plugin"
 	"neoskin/internal/repo"
-	"neoskin/internal/runtime"
 	"neoskin/internal/service"
 	"neoskin/internal/view"
 )
@@ -32,11 +31,7 @@ func NewUserController() *UserController {
 }
 
 func (r *UserController) current(ctx httpctx.Context) (*model.User, *repo.UserRepository, error) {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return nil, nil, err
-	}
-	users := repo.NewUserRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx.Raw())
 	user, _, err := auth.CurrentUser(ctx.Raw(), users)
 	if err != nil {
 		return nil, nil, err
@@ -203,11 +198,7 @@ func (r *UserController) SetAvatar(ctx httpctx.Context) *web.Response {
 		})
 	}
 
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	textures := repo.NewTextureRepository(conn, dialect)
+	textures := repo.NewTextureRepository(ctx.Raw())
 	if tid > 0 {
 		texture, err := textures.FindByTid(tid)
 		if err != nil {
@@ -251,13 +242,9 @@ func (r *UserController) ScoreInfo(ctx httpctx.Context) *web.Response {
 		})
 	}
 
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	options := service.NewOption(conn, dialect)
-	players := repo.NewPlayerRepository(conn, dialect)
-	textures := repo.NewTextureRepository(conn, dialect)
+	options := service.NewOption(ctx.Raw())
+	players := repo.NewPlayerRepository(ctx.Raw())
+	textures := repo.NewTextureRepository(ctx.Raw())
 	playerCount, _ := players.CountByUID(user.UID)
 	storage, _ := textures.SumSizeByUploader(user.UID)
 
@@ -291,11 +278,7 @@ func (r *UserController) Sign(ctx httpctx.Context) *web.Response {
 		})
 	}
 
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 
 	location, _ := time.LoadLocation("Asia/Shanghai")
 	layout := "2006-01-02 15:04:05"
@@ -367,7 +350,7 @@ func toUserJSON(user *model.User) userJSON {
 
 // Index 处理 GET /user：用户中心仪表盘。
 func (r *UserController) Index(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -375,9 +358,9 @@ func (r *UserController) Index(ctx httpctx.Context) *web.Response {
 		return ctx.Response().Redirect(nethttp.StatusFound, "/auth/login")
 	}
 
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	locale := localeMiddleware.LocaleOf(ctx)
-	translator := i18n.New(locale, repo.NewLanguageLineRepository(conn, dialect).Overrides(locale))
+	translator := i18n.New(locale, repo.NewLanguageLineRepository(ctx.Raw()).Overrides(locale))
 	siteName := localizedOption(options, "site_name", locale, "NeoSkin")
 
 	navbarColor := options.Get("navbar_color")
@@ -440,7 +423,7 @@ func (r *UserController) Index(ctx httpctx.Context) *web.Response {
 	}
 
 	announcement := template.HTML("")
-	if row, err := repo.NewCommunicationRepository(conn, dialect).
+	if row, err := repo.NewCommunicationRepository(ctx.Raw()).
 		FindLatestAnnouncement(locale); err == nil && row != nil &&
 		row.Status == repo.CommunicationPublished {
 		announcement = template.HTML(renderCommunication(row.Source, row.Blocks))
@@ -484,7 +467,7 @@ func (r *UserController) Index(ctx httpctx.Context) *web.Response {
 // userPageShell 构建用户中心最外层布局（header/sidebar/user-panel）。
 func (r *UserController) userPageShell(ctx httpctx.Context, titleKey string) (*view.UserData,
 	*i18n.Translator, *web.Response) {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -492,9 +475,9 @@ func (r *UserController) userPageShell(ctx httpctx.Context, titleKey string) (*v
 		return nil, nil, ctx.Response().Redirect(nethttp.StatusFound, "/auth/login")
 	}
 
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	locale := localeMiddleware.LocaleOf(ctx)
-	translator := i18n.New(locale, repo.NewLanguageLineRepository(conn, dialect).Overrides(locale))
+	translator := i18n.New(locale, repo.NewLanguageLineRepository(ctx.Raw()).Overrides(locale))
 	siteName := localizedOption(options, "site_name", locale, "NeoSkin")
 
 	navbarColor := options.Get("navbar_color")
@@ -628,7 +611,7 @@ func pagination(base string, page, perPage, total int) view.Pagination {
 
 // ReportsPage 处理 GET /user/reports。
 func (r *UserController) ReportsPage(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -640,7 +623,7 @@ func (r *UserController) ReportsPage(ctx httpctx.Context) *web.Response {
 		page = 1
 	}
 	const perPage = 10
-	reports := repo.NewReportRepository(conn, dialect)
+	reports := repo.NewReportRepository(ctx.Raw())
 	total, _ := reports.CountByReporter(user.UID)
 	rows, err := reports.PageByReporter(user.UID, perPage, (page-1)*perPage)
 	if err != nil {
@@ -665,7 +648,7 @@ func (r *UserController) ReportsPage(ctx httpctx.Context) *web.Response {
 
 // InboxPage 处理 GET /user/inbox。
 func (r *UserController) InboxPage(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -677,7 +660,7 @@ func (r *UserController) InboxPage(ctx httpctx.Context) *web.Response {
 		page = 1
 	}
 	const perPage = 10
-	notifications := repo.NewNotificationRepository(conn, dialect)
+	notifications := repo.NewNotificationRepository(ctx.Raw())
 	total, _ := notifications.CountByUser(user.UID)
 	rows, err := notifications.PageByUser(user.UID, perPage, (page-1)*perPage)
 	if err != nil {
@@ -708,7 +691,7 @@ func (r *UserController) InboxPage(ctx httpctx.Context) *web.Response {
 
 // MessagePage 处理 GET /user/inbox/{id}。
 func (r *UserController) MessagePage(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -716,7 +699,7 @@ func (r *UserController) MessagePage(ctx httpctx.Context) *web.Response {
 		return ctx.Response().Redirect(nethttp.StatusFound, "/auth/login")
 	}
 	id := ctx.Request().Route("id")
-	notifications := repo.NewNotificationRepository(conn, dialect)
+	notifications := repo.NewNotificationRepository(ctx.Raw())
 	row, err := notifications.FindByUser(user.UID, id)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -743,11 +726,11 @@ func (r *UserController) MessagePage(ctx httpctx.Context) *web.Response {
 
 // ruleAndLength 返回角色名规则与长度提示（供玩家/衣柜页面 extra 使用）。
 func ruleAndLength(ctx httpctx.Context) (string, string) {
-	_, conn, dialect, err := currentUser(ctx)
+	_, err := currentUser(ctx)
 	if err != nil {
 		return "", ""
 	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	translator := i18n.New(localeMiddleware.LocaleOf(ctx), nil)
 	rule := options.Get("player_name_rule")
 	if rule == "" {
@@ -761,13 +744,13 @@ func ruleAndLength(ctx httpctx.Context) (string, string) {
 }
 
 func playerPageExtra(ctx httpctx.Context) template.JS {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil || user == nil {
 		return ""
 	}
 	rule, length := ruleAndLength(ctx)
-	count, _ := repo.NewPlayerRepository(conn, dialect).CountByUID(user.UID)
-	options := service.NewOption(conn, dialect)
+	count, _ := repo.NewPlayerRepository(ctx.Raw()).CountByUID(user.UID)
+	options := service.NewOption(ctx.Raw())
 	encoded, _ := json.Marshal(map[string]any{
 		"count": count, "rule": rule, "length": length,
 		"unverified": options.Bool("require_verification", false) && !user.Verified,
@@ -776,12 +759,12 @@ func playerPageExtra(ctx httpctx.Context) template.JS {
 }
 
 func closetPageExtra(ctx httpctx.Context) template.JS {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil || user == nil {
 		return ""
 	}
 	rule, length := ruleAndLength(ctx)
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	encoded, _ := json.Marshal(map[string]any{
 		"unverified": options.Bool("require_verification", false) && !user.Verified,
 		"rule":       rule,

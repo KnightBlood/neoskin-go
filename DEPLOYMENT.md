@@ -166,5 +166,5 @@ server {
 - PHP session cookie 加密未实现（签名 URL 已兼容）。
 - 安装向导写 `.env` 后需重启。
 - `_ignition` 仅 debug + local 可用。
-- 框架驱动 `db/sqlsrv` 是占位：走框架 ORM 的 SQL Server 路径会返回「暂不支持」，
-  业务数据层（`internal/db` + `internal/repo`）的 sqlsrv 实现是完整可用的。
+- SQL Server 暂不支持：laravel-go 没有 sqlsrv 方言，数据层已完全走框架，
+  `db/sqlsrv` 只返回「暂不支持」。请使用 SQLite / MySQL / MariaDB / PostgreSQL。

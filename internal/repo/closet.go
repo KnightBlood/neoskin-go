@@ -1,41 +1,50 @@
 package repo
 
 import (
-	"database/sql"
-	"fmt"
+	"context"
+	"time"
 
-	"neoskin/internal/db"
+	"go.laravel.com/db"
+
 	"neoskin/internal/model"
 )
 
-type ClosetRepository struct {
-	DB      *sql.DB
-	Dialect *db.Dialect
-}
+// ClosetRepository 是 user_closet（用户衣柜）的访问层。
+//
+// user_closet 没有主键，框架的 model 无法表示，因此这里用查询构造器。
+type ClosetRepository struct{ base }
 
-func NewClosetRepository(conn *sql.DB, dialect *db.Dialect) *ClosetRepository {
-	return &ClosetRepository{DB: conn, Dialect: dialect}
+// NewClosetRepository 构造请求级仓储。
+func NewClosetRepository(ctx context.Context) *ClosetRepository {
+	return &ClosetRepository{base{ctx: ctx}}
 }
 
 // InCloset 判断用户衣柜里是否有该纹理。
 func (r *ClosetRepository) InCloset(uid, tid int) (bool, error) {
-	var count int
-	err := r.DB.QueryRow(db.Rebind(r.Dialect,
-		`SELECT COUNT(*) FROM user_closet WHERE user_uid = ? AND texture_tid = ?`),
-		uid, tid).Scan(&count)
+	count, err := db.Table("user_closet").
+		WhereEq("user_uid", uid).
+		WhereEq("texture_tid", tid).
+		Count(r.ctx)
+
 	return count > 0, err
 }
 
+// Add 把纹理加入衣柜。
 func (r *ClosetRepository) Add(uid, tid int, itemName string) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect,
-		`INSERT INTO user_closet (user_uid, texture_tid, item_name) VALUES (?, ?, ?)`),
-		uid, tid, itemName)
-	return err
+	return db.Table("user_closet").Insert(r.ctx, db.Values{
+		"user_uid":    uid,
+		"texture_tid": tid,
+		"item_name":   optional(itemName),
+	})
 }
 
+// Remove 从衣柜移除纹理。
 func (r *ClosetRepository) Remove(uid, tid int) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect,
-		`DELETE FROM user_closet WHERE user_uid = ? AND texture_tid = ?`), uid, tid)
+	_, err := db.Table("user_closet").
+		WhereEq("user_uid", uid).
+		WhereEq("texture_tid", tid).
+		Delete(r.ctx)
+
 	return err
 }
 
@@ -47,151 +56,140 @@ type Item struct {
 	Texture    model.Texture
 }
 
-func typeCondition(category string) string {
+// closetRow 是连接查询的扫描目标。
+type closetRow struct {
+	TID        int64     `db:"tid"`
+	Name       string    `db:"name"`
+	Type       string    `db:"type"`
+	Hash       string    `db:"hash"`
+	Size       int64     `db:"size"`
+	Uploader   int64     `db:"uploader"`
+	Public     bool      `db:"public"`
+	UploadAt   time.Time `db:"upload_at"`
+	Likes      int64     `db:"likes"`
+	UserUID    int64     `db:"user_uid"`
+	TextureTID int64     `db:"texture_tid"`
+	ItemName   *string   `db:"item_name"`
+}
+
+func (row closetRow) item() Item {
+	return Item{
+		UserUID:    int(row.UserUID),
+		TextureTID: int(row.TextureTID),
+		ItemName:   nullable(row.ItemName),
+		Texture: model.Texture{
+			Tid:      int(row.TID),
+			Name:     row.Name,
+			Type:     row.Type,
+			Hash:     row.Hash,
+			Size:     int(row.Size),
+			Uploader: int(row.Uploader),
+			Public:   row.Public,
+			UploadAt: timeText(row.UploadAt),
+			Likes:    int(row.Likes),
+		},
+	}
+}
+
+// categoryFilter 按分类限制纹理类型（披风 / 皮肤）。
+func categoryFilter(query *db.Query, category string) *db.Query {
 	if category == "cape" {
-		return "t.type = 'cape'"
+		return query.WhereEq("t.type", "cape")
 	}
-	return "t.type IN ('steve','alex')"
+
+	return query.WhereIn("t.type", []string{"steve", "alex"})
 }
 
+// closetQuery 构造 textures JOIN user_closet 的筛选查询。
+func (r *ClosetRepository) closetQuery(uid int, category, search string) *db.Query {
+	query := db.Table("textures as t").
+		Join("user_closet as c", "c.texture_tid", "=", "t.tid").
+		WhereEq("c.user_uid", uid)
+	query = categoryFilter(query, category)
+	if search != "" {
+		query = query.WhereLike("c.item_name", like(search), false)
+	}
+
+	return query
+}
+
+// Count 衣柜筛选结果总数。
 func (r *ClosetRepository) Count(uid int, category, search string) (int, error) {
-	query := `SELECT COUNT(*) FROM user_closet c JOIN textures t ON t.tid = c.texture_tid
-		WHERE c.user_uid = ? AND ` + typeCondition(category)
-	args := []any{uid}
-	if search != "" {
-		query += ` AND c.item_name LIKE ?`
-		args = append(args, "%"+search+"%")
-	}
-	var count int
-	err := r.DB.QueryRow(db.Rebind(r.Dialect, query), args...).Scan(&count)
-	return count, err
+	return r.closetQuery(uid, category, search).Count(r.ctx)
 }
 
+// Page 衣柜分页（按 tid 倒序）。
 func (r *ClosetRepository) Page(uid int, category, search string, limit, offset int) ([]Item, error) {
-	query := `SELECT t.tid, t.name, t.type, t.hash, t.` + r.Dialect.Quote("size") +
-		`, t.uploader, t.` + r.Dialect.Quote("public") + `, t.upload_at, t.likes,
-		c.user_uid, c.texture_tid, c.item_name
-		FROM textures t JOIN user_closet c ON t.tid = c.texture_tid
-		WHERE c.user_uid = ? AND ` + typeCondition(category)
-	args := []any{uid}
-	if search != "" {
-		query += ` AND c.item_name LIKE ?`
-		args = append(args, "%"+search+"%")
-	}
-	query += ` ORDER BY t.tid DESC ` + paging(r.Dialect.Name, limit, offset)
-
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query), args...)
+	rows, err := r.closetQuery(uid, category, search).
+		Select("t.tid", "t.name", "t.type", "t.hash", "t.size", "t.uploader", "t.public",
+			"t.upload_at", "t.likes", "c.user_uid", "c.texture_tid", "c.item_name").
+		OrderByDesc("t.tid").
+		Limit(limit).
+		Offset(offset).
+		Get[closetRow](r.ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 
-	var items []Item
-	for rows.Next() {
-		var item Item
-		var public, uploadAt, itemName any
-		if err := rows.Scan(&item.Texture.Tid, &item.Texture.Name, &item.Texture.Type,
-			&item.Texture.Hash, &item.Texture.Size, &item.Texture.Uploader, &public,
-			&uploadAt, &item.Texture.Likes, &item.UserUID, &item.TextureTID,
-			&itemName); err != nil {
-			return nil, err
-		}
-		item.Texture.Public = boolValue(public)
-		item.Texture.UploadAt = db.TimeString(uploadAt)
-		item.ItemName = stringValue(itemName)
-		items = append(items, item)
+	items := make([]Item, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, row.item())
 	}
 
-	return items, rows.Err()
+	return items, nil
 }
 
+// AllIDs 返回衣柜里的全部纹理 tid。
 func (r *ClosetRepository) AllIDs(uid int) ([]int, error) {
-	rows, err := r.DB.Query(db.Rebind(r.Dialect,
-		`SELECT texture_tid FROM user_closet WHERE user_uid = ?`), uid)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var ids []int
-	for rows.Next() {
-		var id int
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return db.Table("user_closet").WhereEq("user_uid", uid).Pluck[int](r.ctx, "texture_tid")
 }
 
+// FindItem 返回衣柜里的单条纹理。
 func (r *ClosetRepository) FindItem(uid, tid int) (*Item, error) {
-	query := `SELECT t.tid, t.name, t.type, t.hash, t.` + r.Dialect.Quote("size") +
-		`, t.uploader, t.` + r.Dialect.Quote("public") + `, t.upload_at, t.likes,
-		c.user_uid, c.texture_tid, c.item_name
-		FROM textures t JOIN user_closet c ON t.tid = c.texture_tid
-		WHERE c.user_uid = ? AND c.texture_tid = ?`
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query), uid, tid)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	if !rows.Next() {
+	row, err := r.closetQuery(uid, "", "").
+		WhereEq("c.texture_tid", tid).
+		Select("t.tid", "t.name", "t.type", "t.hash", "t.size", "t.uploader", "t.public",
+			"t.upload_at", "t.likes", "c.user_uid", "c.texture_tid", "c.item_name").
+		First[closetRow](r.ctx)
+	if db.IsNotFound(err) {
 		return nil, nil
 	}
-
-	var item Item
-	var public, uploadAt, itemName any
-	if err := rows.Scan(&item.Texture.Tid, &item.Texture.Name, &item.Texture.Type,
-		&item.Texture.Hash, &item.Texture.Size, &item.Texture.Uploader, &public,
-		&uploadAt, &item.Texture.Likes, &item.UserUID, &item.TextureTID,
-		&itemName); err != nil {
+	if err != nil {
 		return nil, err
 	}
-	item.Texture.Public = boolValue(public)
-	item.Texture.UploadAt = db.TimeString(uploadAt)
-	item.ItemName = stringValue(itemName)
+
+	item := row.item()
+
 	return &item, nil
 }
-func (r *ClosetRepository) RenameItem(uid, tid int, name string) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect,
-		`UPDATE user_closet SET item_name = ? WHERE user_uid = ? AND texture_tid = ?`),
-		name, uid, tid)
-	return err
-}
 
-func paging(dialect string, limit, offset int) string {
-	if dialect == "sqlsrv" {
-		return fmt.Sprintf("OFFSET %d ROWS FETCH NEXT %d ROWS ONLY", offset, limit)
-	}
-	return fmt.Sprintf("LIMIT %d OFFSET %d", limit, offset)
+// RenameItem 重命名衣柜条目。
+func (r *ClosetRepository) RenameItem(uid, tid int, name string) error {
+	_, err := db.Table("user_closet").
+		WhereEq("user_uid", uid).
+		WhereEq("texture_tid", tid).
+		Update(r.ctx, db.Values{"item_name": name})
+
+	return err
 }
 
 // AllForUser 返回用户的全部衣柜条目（含皮肤与披风），对应 $user->closet。
 func (r *ClosetRepository) AllForUser(uid int) ([]Item, error) {
-	query := `SELECT t.tid, t.name, t.type, t.hash, t.` + r.Dialect.Quote("size") +
-		`, t.uploader, t.` + r.Dialect.Quote("public") + `, t.upload_at, t.likes,
-		c.user_uid, c.texture_tid, c.item_name
-		FROM textures t JOIN user_closet c ON t.tid = c.texture_tid
-		WHERE c.user_uid = ? ORDER BY t.tid DESC`
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query), uid)
+	rows, err := db.Table("textures as t").
+		Join("user_closet as c", "c.texture_tid", "=", "t.tid").
+		WhereEq("c.user_uid", uid).
+		Select("t.tid", "t.name", "t.type", "t.hash", "t.size", "t.uploader", "t.public",
+			"t.upload_at", "t.likes", "c.user_uid", "c.texture_tid", "c.item_name").
+		OrderByDesc("t.tid").
+		Get[closetRow](r.ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var items []Item
-	for rows.Next() {
-		var item Item
-		var public, uploadAt, itemName any
-		if err := rows.Scan(&item.Texture.Tid, &item.Texture.Name, &item.Texture.Type,
-			&item.Texture.Hash, &item.Texture.Size, &item.Texture.Uploader, &public,
-			&uploadAt, &item.Texture.Likes, &item.UserUID, &item.TextureTID,
-			&itemName); err != nil {
-			return nil, err
-		}
-		item.Texture.Public = boolValue(public)
-		item.Texture.UploadAt = db.TimeString(uploadAt)
-		item.ItemName = stringValue(itemName)
-		items = append(items, item)
+
+	items := make([]Item, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, row.item())
 	}
-	return items, rows.Err()
+
+	return items, nil
 }

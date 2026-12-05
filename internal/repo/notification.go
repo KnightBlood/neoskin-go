@@ -1,11 +1,12 @@
 package repo
 
 import (
-	"database/sql"
+	"context"
 	"encoding/json"
 
-	"neoskin/internal/db"
-	"neoskin/internal/php"
+	"go.laravel.com/db"
+
+	models "neoskin/models"
 )
 
 const (
@@ -13,6 +14,7 @@ const (
 	NotifiableType  = "App\\Models\\User"
 )
 
+// NotificationRow 是通知列表的一行（data 已解析为 JSON）。
 type NotificationRow struct {
 	ID        string
 	Type      string
@@ -22,98 +24,110 @@ type NotificationRow struct {
 	UpdatedAt string
 }
 
-type NotificationRepository struct {
-	DB      *sql.DB
-	Dialect *db.Dialect
+// NotificationRepository 是 notifications 表的访问层（Laravel 通知表）。
+type NotificationRepository struct{ base }
+
+// NewNotificationRepository 构造请求级仓储。
+func NewNotificationRepository(ctx context.Context) *NotificationRepository {
+	return &NotificationRepository{base{ctx: ctx}}
 }
 
-func NewNotificationRepository(conn *sql.DB, dialect *db.Dialect) *NotificationRepository {
-	return &NotificationRepository{DB: conn, Dialect: dialect}
-}
-
+// Insert 写入一条站内通知（UUID 主键，直接插入不依赖自增）。
 func (r *NotificationRepository) Insert(notifiableID int, data map[string]any, createdAt string) error {
 	encoded, _ := json.Marshal(data)
-	query := `INSERT INTO notifications
-		(id, type, notifiable_type, notifiable_id, data, read_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, NULL, ?, ?)`
-	_, err := r.DB.Exec(db.Rebind(r.Dialect, query), RandomUUID(), SiteMessageType,
-		NotifiableType, notifiableID, string(encoded), createdAt, createdAt)
-	return err
+	stamp := parseTime(createdAt)
+
+	return db.Table("notifications").Insert(r.ctx, db.Values{
+		"id":              RandomUUID(),
+		"type":            SiteMessageType,
+		"notifiable_type": NotifiableType,
+		"notifiable_id":   notifiableID,
+		"data":            string(encoded),
+		"read_at":         nil,
+		"created_at":      stamp,
+		"updated_at":      stamp,
+	})
 }
 
+// CountByUser 用户的通知总数。
 func (r *NotificationRepository) CountByUser(uid int) (int, error) {
-	var count int
-	err := r.DB.QueryRow(db.Rebind(r.Dialect,
-		`SELECT COUNT(*) FROM notifications WHERE notifiable_type = ? AND notifiable_id = ?`),
-		NotifiableType, uid).Scan(&count)
-	return count, err
+	return db.Table("notifications").
+		WhereEq("notifiable_type", NotifiableType).
+		WhereEq("notifiable_id", uid).
+		Count(r.ctx)
 }
 
 // CountUnreadByUser 未读数（`whereNull('read_at')->count()`）。
 func (r *NotificationRepository) CountUnreadByUser(uid int) (int, error) {
-	var count int
-	err := r.DB.QueryRow(db.Rebind(r.Dialect,
-		`SELECT COUNT(*) FROM notifications
-		 WHERE notifiable_type = ? AND notifiable_id = ? AND read_at IS NULL`),
-		NotifiableType, uid).Scan(&count)
-	return count, err
+	return db.Table("notifications").
+		WhereEq("notifiable_type", NotifiableType).
+		WhereEq("notifiable_id", uid).
+		WhereNull("read_at").
+		Count(r.ctx)
 }
 
+// PageByUser 用户通知分页（按 created_at 倒序）。
 func (r *NotificationRepository) PageByUser(uid, limit, offset int) ([]NotificationRow, error) {
-	query := `SELECT id, type, data, read_at, created_at, updated_at FROM notifications
-		WHERE notifiable_type = ? AND notifiable_id = ? ORDER BY created_at DESC ` +
-		paging(r.Dialect.Name, limit, offset)
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query), NotifiableType, uid)
+	rows, err := db.Table("notifications").
+		WhereEq("notifiable_type", NotifiableType).
+		WhereEq("notifiable_id", uid).
+		OrderByDesc("created_at").
+		Limit(limit).
+		Offset(offset).
+		Get[models.Notification](r.ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var result []NotificationRow
-	for rows.Next() {
-		var row NotificationRow
-		var data, readAt, createdAt, updatedAt any
-		if err := rows.Scan(&row.ID, &row.Type, &data, &readAt, &createdAt, &updatedAt); err != nil {
-			return nil, err
-		}
-		row.Data = parseJSONMap(stringValue(data))
-		row.ReadAt = db.TimeString(readAt)
-		row.CreatedAt = db.TimeString(createdAt)
-		row.UpdatedAt = db.TimeString(updatedAt)
-		result = append(result, row)
+
+	result := make([]NotificationRow, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, notificationRow(row))
 	}
-	return result, rows.Err()
+
+	return result, nil
 }
 
+// FindByUser 查询用户的单条通知。
 func (r *NotificationRepository) FindByUser(uid int, id string) (*NotificationRow, error) {
-	query := `SELECT id, type, data, read_at, created_at, updated_at FROM notifications
-		WHERE notifiable_type = ? AND notifiable_id = ? AND id = ?`
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query), NotifiableType, uid, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	if !rows.Next() {
+	row, err := db.Table("notifications").
+		WhereEq("notifiable_type", NotifiableType).
+		WhereEq("notifiable_id", uid).
+		WhereEq("id", id).
+		First[models.Notification](r.ctx)
+	if db.IsNotFound(err) {
 		return nil, nil
 	}
-	var row NotificationRow
-	var data, readAt, createdAt, updatedAt any
-	if err := rows.Scan(&row.ID, &row.Type, &data, &readAt, &createdAt, &updatedAt); err != nil {
+	if err != nil {
 		return nil, err
 	}
-	row.Data = parseJSONMap(stringValue(data))
-	row.ReadAt = db.TimeString(readAt)
-	row.CreatedAt = db.TimeString(createdAt)
-	row.UpdatedAt = db.TimeString(updatedAt)
-	return &row, nil
+
+	result := notificationRow(row)
+
+	return &result, nil
 }
 
+// MarkRead 标记已读。
 func (r *NotificationRepository) MarkRead(uid int, id string) error {
-	now := php.Now()
-	_, err := r.DB.Exec(db.Rebind(r.Dialect,
-		`UPDATE notifications SET read_at = ?, updated_at = ?
-		 WHERE notifiable_type = ? AND notifiable_id = ? AND id = ?`),
-		now, now, NotifiableType, uid, id)
+	stamp := now()
+	_, err := db.Table("notifications").
+		WhereEq("notifiable_type", NotifiableType).
+		WhereEq("notifiable_id", uid).
+		WhereEq("id", id).
+		Update(r.ctx, db.Values{"read_at": stamp, "updated_at": stamp})
+
 	return err
+}
+
+// notificationRow 把框架模型转换为列表行。
+func notificationRow(row models.Notification) NotificationRow {
+	return NotificationRow{
+		ID:        row.ID,
+		Type:      row.Type,
+		Data:      parseJSONMap(row.Data),
+		ReadAt:    timeTextPtr(row.ReadAt),
+		CreatedAt: timeTextPtr(row.CreatedAt),
+		UpdatedAt: timeTextPtr(row.UpdatedAt),
+	}
 }
 
 func parseJSONMap(raw string) map[string]any {

@@ -16,7 +16,6 @@ import (
 	"neoskin/internal/php"
 	"neoskin/internal/plugin"
 	"neoskin/internal/repo"
-	"neoskin/internal/runtime"
 	"neoskin/internal/service"
 )
 
@@ -28,10 +27,10 @@ func NewAuthController() *AuthController {
 
 // LoginPage 渲染登录页（auth.login）。
 func (r *AuthController) LoginPage(ctx httpctx.Context) *web.Response {
-	if user, _, _, err := currentUser(ctx); err == nil && user != nil {
+	if user, err := currentUser(ctx); err == nil && user != nil {
 		return ctx.Response().Redirect(nethttp.StatusFound, "/user")
 	}
-	options := pageOptions()
+	options := pageOptions(ctx)
 	tooManyFails := captcha.LoginFails().Count(ctx.Request().Ip()) > captchaRequiredFails
 	return renderAuthPage(ctx, "auth_login", "auth.login.title", map[string]any{
 		"tooManyFails": tooManyFails,
@@ -56,17 +55,15 @@ func (r *AuthController) Login(ctx httpctx.Context) *web.Response {
 		return validationFailed(ctx, errs)
 	}
 
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	users := repo.NewUserRepository(conn, dialect)
-	players := repo.NewPlayerRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx.Raw())
+	players := repo.NewPlayerRepository(ctx.Raw())
+
+	var err error
 
 	// PHP：同一 IP 登录失败超过 3 次后要求验证码（本地验证码或 reCAPTCHA）。
 	loginFails := captcha.LoginFails().Count(ctx.Request().Ip())
 	if loginFails > captchaRequiredFails {
-		options := service.NewOption(conn, dialect)
+		options := service.NewOption(ctx.Raw())
 		if !verifyCaptcha(ctx, options, ctx.Request().Input("captcha")) {
 			return validationFailed(ctx, map[string][]string{
 				"captcha": {vCaptcha(ctx, options)},
@@ -130,11 +127,7 @@ func (r *AuthController) Login(ctx httpctx.Context) *web.Response {
 
 // Logout 处理 POST /auth/logout。
 func (r *AuthController) Logout(ctx httpctx.Context) *web.Response {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	users := repo.NewUserRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx.Raw())
 	cookies, err := auth.Logout(ctx.Raw(), users)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -163,11 +156,7 @@ type userJSON struct {
 
 // User 处理 GET /api/user。
 func (r *AuthController) User(ctx httpctx.Context) *web.Response {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	users := repo.NewUserRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx.Raw())
 	user, req, err := auth.CurrentUser(ctx.Raw(), users)
 	ctx.Request().SetRaw(req)
 	if err != nil {
@@ -199,10 +188,10 @@ func (r *AuthController) Captcha(ctx httpctx.Context) *web.Response {
 // RegisterPage 最小注册页（CSRF meta + 验证码）。
 // RegisterPage 渲染注册页（auth.register）。
 func (r *AuthController) RegisterPage(ctx httpctx.Context) *web.Response {
-	if user, _, _, err := currentUser(ctx); err == nil && user != nil {
+	if user, err := currentUser(ctx); err == nil && user != nil {
 		return ctx.Response().Redirect(nethttp.StatusFound, "/user")
 	}
-	options := pageOptions()
+	options := pageOptions(ctx)
 	return renderAuthPage(ctx, "auth_register", "auth.register.title", map[string]any{
 		"player":    options.Bool("register_with_player_name", true),
 		"recaptcha": options.Get("recaptcha_sitekey"),
@@ -218,13 +207,9 @@ func (r *AuthController) Register(ctx httpctx.Context) *web.Response {
 	playerName := strings.TrimSpace(ctx.Request().Input("player_name"))
 	nickname := strings.TrimSpace(ctx.Request().Input("nickname"))
 
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	options := service.NewOption(conn, dialect)
-	users := repo.NewUserRepository(conn, dialect)
-	players := repo.NewPlayerRepository(conn, dialect)
+	options := service.NewOption(ctx.Raw())
+	users := repo.NewUserRepository(ctx.Raw())
+	players := repo.NewPlayerRepository(ctx.Raw())
 
 	withPlayer := options.Bool("register_with_player_name", true)
 	errs := map[string][]string{}

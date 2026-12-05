@@ -20,7 +20,6 @@ import (
 	"neoskin/internal/model"
 	"neoskin/internal/plugin"
 	"neoskin/internal/repo"
-	"neoskin/internal/runtime"
 	"neoskin/internal/service"
 )
 
@@ -44,18 +43,12 @@ func NewSPAController() *SPAController { return &SPAController{} }
 // bootstrapPayload 组装 GET /api/bootstrap 与壳注入共用的数据。
 func bootstrapPayload(ctx httpctx.Context, mode string) map[string]any {
 	locale := localeMiddleware.LocaleOf(ctx)
-	conn, dialect, err := runtime.Connection()
-	options := service.NewOption(conn, dialect)
-	if err != nil {
-		options = service.NewOption(nil, nil)
-	}
+	options := service.NewOption(ctx.Raw())
 
 	siteName := localizedOption(options, "site_name", locale, "NeoSkin")
 	var user any
-	if conn != nil {
-		if current, _, err := auth.CurrentUser(ctx.Raw(), repo.NewUserRepository(conn, dialect)); err == nil && current != nil {
-			user = bootstrapUser(current)
-		}
+	if current, _, err := auth.CurrentUser(ctx.Raw(), repo.NewUserRepository(ctx.Raw())); err == nil && current != nil {
+		user = bootstrapUser(current)
 	}
 
 	return map[string]any{

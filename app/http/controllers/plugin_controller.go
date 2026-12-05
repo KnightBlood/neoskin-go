@@ -21,11 +21,11 @@ func NewPluginController() *PluginController {
 }
 
 func (r *PluginController) Data(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
-	manager := plugin.NewManager("", service.NewOption(conn, dialect))
+	manager := plugin.NewManager("", service.NewOption(ctx.Raw()))
 	plugins, err := manager.All()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -51,11 +51,11 @@ func (r *PluginController) Data(ctx httpctx.Context) *web.Response {
 }
 
 func (r *PluginController) Manage(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
-	manager := plugin.NewManager("", service.NewOption(conn, dialect))
+	manager := plugin.NewManager("", service.NewOption(ctx.Raw()))
 	name := ctx.Request().Input("name")
 	item, err := manager.Find(name)
 	if err != nil {
@@ -90,11 +90,11 @@ func (r *PluginController) Manage(ctx httpctx.Context) *web.Response {
 }
 
 func (r *PluginController) Readme(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
-	manager := plugin.NewManager("", service.NewOption(conn, dialect))
+	manager := plugin.NewManager("", service.NewOption(ctx.Raw()))
 	content, err := manager.Readme(ctx.Request().Route("name"))
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -111,7 +111,7 @@ func (r *PluginController) Config(ctx httpctx.Context) *web.Response {
 }
 
 func (r *PluginController) Upload(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -119,7 +119,7 @@ func (r *PluginController) Upload(ctx httpctx.Context) *web.Response {
 	if err != nil || upload == nil {
 		return validationFailed(ctx, map[string][]string{"file": {vRequired(ctx, "file")}})
 	}
-	manager := plugin.NewManager("", service.NewOption(conn, dialect))
+	manager := plugin.NewManager("", service.NewOption(ctx.Raw()))
 	if err := manager.ExtractZip(upload.File()); err != nil {
 		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 1, "message": err.Error()})
 	}
@@ -128,7 +128,7 @@ func (r *PluginController) Upload(ctx httpctx.Context) *web.Response {
 }
 
 func (r *PluginController) Wget(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -147,7 +147,7 @@ func (r *PluginController) Wget(ctx httpctx.Context) *web.Response {
 	_ = file.Close()
 	defer os.Remove(path)
 
-	manager := plugin.NewManager("", service.NewOption(conn, dialect))
+	manager := plugin.NewManager("", service.NewOption(ctx.Raw()))
 	if err := manager.Download(url, path); err != nil {
 		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 1, "message": err.Error()})
 	}

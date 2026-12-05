@@ -1,7 +1,6 @@
 package controllers
 
 import (
-	"database/sql"
 	"fmt"
 	nethttp "net/http"
 	"regexp"
@@ -15,11 +14,9 @@ import (
 	"go.laravel.com/web"
 
 	"neoskin/internal/auth"
-	"neoskin/internal/db"
 	"neoskin/internal/model"
 	"neoskin/internal/plugin"
 	"neoskin/internal/repo"
-	"neoskin/internal/runtime"
 	"neoskin/internal/service"
 )
 
@@ -47,7 +44,7 @@ func toPlayerJSON(player model.Player) playerJSON {
 
 // List 处理 GET /api/players、/user/player/list、/user/player。
 func (r *PlayerController) List(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -56,11 +53,11 @@ func (r *PlayerController) List(ctx httpctx.Context) *web.Response {
 			"message": "Unauthenticated.",
 		})
 	}
-	if denied := requireVerifiedOnUserRoutes(ctx, user, service.NewOption(conn, dialect)); denied != nil {
+	if denied := requireVerifiedOnUserRoutes(ctx, user, service.NewOption(ctx.Raw())); denied != nil {
 		return denied
 	}
 
-	players, err := repo.NewPlayerRepository(conn, dialect).ListByUID(user.UID)
+	players, err := repo.NewPlayerRepository(ctx.Raw()).ListByUID(user.UID)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -75,7 +72,7 @@ func (r *PlayerController) List(ctx httpctx.Context) *web.Response {
 
 // Add 处理 POST /api/players、POST /user/player。
 func (r *PlayerController) Add(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -85,12 +82,12 @@ func (r *PlayerController) Add(ctx httpctx.Context) *web.Response {
 		})
 	}
 
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	if denied := requireVerifiedOnUserRoutes(ctx, user, options); denied != nil {
 		return denied
 	}
-	players := repo.NewPlayerRepository(conn, dialect)
-	users := repo.NewUserRepository(conn, dialect)
+	players := repo.NewPlayerRepository(ctx.Raw())
+	users := repo.NewUserRepository(ctx.Raw())
 
 	name := strings.TrimSpace(ctx.Request().Input("name"))
 	if message := validatePlayerName(ctx, options, "name", name); message != "" {
@@ -128,21 +125,21 @@ func (r *PlayerController) Add(ctx httpctx.Context) *web.Response {
 
 // Delete 处理 DELETE /api/players/{player}、/user/player/{player}。
 func (r *PlayerController) Delete(ctx httpctx.Context) *web.Response {
-	player, user, conn, dialect, resp := r.owned(ctx)
+	player, user, resp := r.owned(ctx)
 	if resp != nil {
 		return resp
 	}
 
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventPlayerWillBeDeleted,
 		Payload: map[string]any{"pid": player.PID}})
-	if err := repo.NewPlayerRepository(conn, dialect).Delete(player.PID); err != nil {
+	if err := repo.NewPlayerRepository(ctx.Raw()).Delete(player.PID); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 
 	if options.Bool("return_score", true) {
 		cost := options.Int("score_per_player", 100)
-		_ = repo.NewUserRepository(conn, dialect).UpdateScore(user.UID, user.Score+cost)
+		_ = repo.NewUserRepository(ctx.Raw()).UpdateScore(user.UID, user.Score+cost)
 	}
 	plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventPlayerWasDeleted, Payload: player.PID})
 
@@ -153,13 +150,13 @@ func (r *PlayerController) Delete(ctx httpctx.Context) *web.Response {
 
 // Rename 处理 PUT /api/players/{player}/name、/user/player/{player}/name。
 func (r *PlayerController) Rename(ctx httpctx.Context) *web.Response {
-	player, _, conn, dialect, resp := r.owned(ctx)
+	player, _, resp := r.owned(ctx)
 	if resp != nil {
 		return resp
 	}
 
-	options := service.NewOption(conn, dialect)
-	players := repo.NewPlayerRepository(conn, dialect)
+	options := service.NewOption(ctx.Raw())
+	players := repo.NewPlayerRepository(ctx.Raw())
 	name := strings.TrimSpace(ctx.Request().Input("name"))
 	if message := validatePlayerName(ctx, options, "name", name); message != "" {
 		return validationFailed(ctx, map[string][]string{"name": {message}})
@@ -183,14 +180,14 @@ func (r *PlayerController) Rename(ctx httpctx.Context) *web.Response {
 
 // SetTextures 处理 PUT /api/players/{player}/textures、/user/player/{player}/textures。
 func (r *PlayerController) SetTextures(ctx httpctx.Context) *web.Response {
-	player, user, conn, dialect, resp := r.owned(ctx)
+	player, user, resp := r.owned(ctx)
 	if resp != nil {
 		return resp
 	}
 
-	textures := repo.NewTextureRepository(conn, dialect)
-	closet := repo.NewClosetRepository(conn, dialect)
-	players := repo.NewPlayerRepository(conn, dialect)
+	textures := repo.NewTextureRepository(ctx.Raw())
+	closet := repo.NewClosetRepository(ctx.Raw())
+	players := repo.NewPlayerRepository(ctx.Raw())
 
 	tidSkin, tidCape := player.TidSkin, player.TidCape
 	for _, kind := range []string{"skin", "cape"} {
@@ -236,7 +233,7 @@ func (r *PlayerController) SetTextures(ctx httpctx.Context) *web.Response {
 
 // ClearTextures 处理 DELETE /api/players/{player}/textures、/user/player/{player}/textures。
 func (r *PlayerController) ClearTextures(ctx httpctx.Context) *web.Response {
-	player, _, conn, dialect, resp := r.owned(ctx)
+	player, _, resp := r.owned(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -259,7 +256,7 @@ func (r *PlayerController) ClearTextures(ctx httpctx.Context) *web.Response {
 		tidCape = 0
 	}
 
-	players := repo.NewPlayerRepository(conn, dialect)
+	players := repo.NewPlayerRepository(ctx.Raw())
 	if err := players.UpdateTextures(player.PID, tidSkin, tidCape); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -271,46 +268,42 @@ func (r *PlayerController) ClearTextures(ctx httpctx.Context) *web.Response {
 	})
 }
 
-func (r *PlayerController) owned(ctx httpctx.Context) (*model.Player, *model.User,
-	*sql.DB, *db.Dialect, *web.Response) {
-	user, conn, dialect, err := currentUser(ctx)
+func (r *PlayerController) owned(ctx httpctx.Context) (*model.Player, *model.User, *web.Response) {
+	user, err := currentUser(ctx)
 	if err != nil {
-		return nil, nil, nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
+		return nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return nil, nil, nil, nil, ctx.Response().Json(nethttp.StatusUnauthorized,
+		return nil, nil, ctx.Response().Json(nethttp.StatusUnauthorized,
 			httpctx.Json{"message": "Unauthenticated."})
 	}
-	if denied := requireVerifiedOnUserRoutes(ctx, user, service.NewOption(conn, dialect)); denied != nil {
-		return nil, nil, nil, nil, denied
+	if denied := requireVerifiedOnUserRoutes(ctx, user, service.NewOption(ctx.Raw())); denied != nil {
+		return nil, nil, denied
 	}
 
 	pid := ctx.Request().RouteInt("player")
-	player, err := repo.NewPlayerRepository(conn, dialect).FindByID(pid)
+	player, err := repo.NewPlayerRepository(ctx.Raw()).FindByID(pid)
 	if err != nil {
-		return nil, nil, nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
+		return nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if player == nil {
-		return nil, nil, nil, nil, ctx.Response().String(nethttp.StatusNotFound, "Not Found")
+		return nil, nil, ctx.Response().String(nethttp.StatusNotFound, "Not Found")
 	}
 	if player.UID != user.UID {
-		return nil, nil, nil, nil, ctx.Response().Json(nethttp.StatusForbidden,
+		return nil, nil, ctx.Response().Json(nethttp.StatusForbidden,
 			httpctx.Json{"code": 1, "message": t(ctx, "skinlib.no-permission")})
 	}
 
-	return player, user, conn, dialect, nil
+	return player, user, nil
 }
 
-func currentUser(ctx httpctx.Context) (*model.User, *sql.DB, *db.Dialect, error) {
-	conn, dialect, err := runtime.Connection()
+func currentUser(ctx httpctx.Context) (*model.User, error) {
+	user, _, err := auth.CurrentUser(ctx.Raw(), repo.NewUserRepository(ctx.Raw()))
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
-	user, _, err := auth.CurrentUser(ctx.Raw(), repo.NewUserRepository(conn, dialect))
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	return user, conn, dialect, nil
+
+	return user, nil
 }
 
 // validatePlayerName 复刻 PHP `Rules\PlayerName` + `min/max` 规则：

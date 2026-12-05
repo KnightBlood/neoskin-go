@@ -1,15 +1,12 @@
 package plugin
 
 import (
-	"context"
-	"database/sql"
-	"path/filepath"
 	"testing"
 
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
-	"neoskin/internal/db"
+	"neoskin/internal/dbtest"
 	"neoskin/internal/php"
 	"neoskin/internal/repo"
 )
@@ -153,17 +150,9 @@ func (m *fakeMiddleware) Handle(r *web.Request, next web.Next) *web.Response { r
 func (m *fakeMiddleware) Signature() string { return m.signature }
 
 func TestHookSendNotification(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "hooks.sqlite")
-	conn, dialect, err := db.Open(db.Config{Connection: "sqlite", Database: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	if _, err := db.NewInstaller(conn, dialect).Install(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	ctx := dbtest.Open(t)
 
-	users := repo.NewUserRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx)
 	password, err := php.HashPassword("secret123", 4)
 	if err != nil {
 		t.Fatal(err)
@@ -179,22 +168,22 @@ func TestHookSendNotification(t *testing.T) {
 
 	hook := NewHook()
 
-	// 空入参 / nil 连接：无操作不报错，等价 PHP Notification::send 对空数组的短路。
-	if err := hook.SendNotification(nil, "t", "c", conn, dialect); err != nil {
+	// 空入参 / nil 上下文：无操作不报错，等价 PHP Notification::send 对空数组的短路。
+	if err := hook.SendNotification(ctx, nil, "t", "c"); err != nil {
 		t.Fatalf("empty uids: %v", err)
 	}
-	if err := hook.SendNotification([]int{uid1}, "t", "c", nil, dialect); err != nil {
-		t.Fatalf("nil conn: %v", err)
+	if err := hook.SendNotification(nil, []int{uid1}, "t", "c"); err != nil {
+		t.Fatalf("nil context: %v", err)
 	}
 
 	// 非法 uid 跳过；合法 uid 各落一行 SiteMessage，data 仅含 title/content
 	// （无 format/communication_id——对应 PHP Hook::sendNotification 的
 	// SiteMessage 无 communication 关联场景）。
-	if err := hook.SendNotification([]int{0, uid1, uid2}, "Title", "Content", conn, dialect); err != nil {
+	if err := hook.SendNotification(ctx, []int{0, uid1, uid2}, "Title", "Content"); err != nil {
 		t.Fatalf("send: %v", err)
 	}
 
-	notifications := repo.NewNotificationRepository(conn, dialect)
+	notifications := repo.NewNotificationRepository(ctx)
 	total, err := notifications.CountByUser(uid1)
 	if err != nil {
 		t.Fatal(err)
@@ -219,12 +208,8 @@ func TestHookSendNotification(t *testing.T) {
 	if len(row.Data) != 2 {
 		t.Fatalf("data should contain only title/content, got %v", row.Data)
 	}
-	// 未读：read_at 必须为 NULL（SQL 断言，不依赖 repo 对 NULL 的字符串映射）。
-	var readAt sql.NullString
-	if err := conn.QueryRow(`SELECT read_at FROM notifications WHERE notifiable_id = ?`, uid2).Scan(&readAt); err != nil {
-		t.Fatal(err)
-	}
-	if readAt.Valid {
-		t.Fatalf("read_at should be NULL, got %q", readAt.String)
+	// 未读：read_at 为 NULL，仓储映射为空串。
+	if row.ReadAt != "" {
+		t.Fatalf("read_at should be empty for an unread notification, got %q", row.ReadAt)
 	}
 }

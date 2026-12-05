@@ -21,11 +21,11 @@ const defaultRegistry = "https://plugin.blessing.dreamcraft.eu.org/registry_{lan
 
 func (r *MarketController) manager(ctx httpctx.Context) (*plugin.Manager,
 	*service.Option, *web.Response) {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return nil, nil, resp
 	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	return plugin.NewManager("", options), options, nil
 }
 

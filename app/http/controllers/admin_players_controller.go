@@ -1,7 +1,6 @@
 package controllers
 
 import (
-	"database/sql"
 	"fmt"
 	nethttp "net/http"
 
@@ -9,7 +8,6 @@ import (
 
 	"go.laravel.com/web"
 
-	"neoskin/internal/db"
 	"neoskin/internal/model"
 	"neoskin/internal/repo"
 	"neoskin/internal/service"
@@ -23,7 +21,7 @@ func NewAdminPlayersController() *AdminPlayersController {
 
 // List 处理 GET /admin/players/list、/api/admin/players。
 func (r *AdminPlayersController) List(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -33,7 +31,7 @@ func (r *AdminPlayersController) List(ctx httpctx.Context) *web.Response {
 		page = 1
 	}
 	const perPage = 10
-	players := repo.NewPlayerRepository(conn, dialect)
+	players := repo.NewPlayerRepository(ctx.Raw())
 	total, err := players.AdminCount(q)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -51,16 +49,16 @@ func (r *AdminPlayersController) List(ctx httpctx.Context) *web.Response {
 
 // Name 处理 PUT /admin/players/{player}/name。
 func (r *AdminPlayersController) Name(ctx httpctx.Context) *web.Response {
-	player, _, conn, dialect, resp := r.target(ctx)
+	player, _, resp := r.target(ctx)
 	if resp != nil {
 		return resp
 	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	name := ctx.Request().Input("player_name")
 	if message := validatePlayerName(ctx, options, "player_name", name); message != "" {
 		return validationFailed(ctx, map[string][]string{"player_name": {message}})
 	}
-	players := repo.NewPlayerRepository(conn, dialect)
+	players := repo.NewPlayerRepository(ctx.Raw())
 	if existing, _ := players.FindDetailByName(name); existing != nil && existing.PID != player.PID {
 		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.player.rename.repeated"),
@@ -74,7 +72,7 @@ func (r *AdminPlayersController) Name(ctx httpctx.Context) *web.Response {
 
 // Owner 处理 PUT /admin/players/{player}/owner。
 func (r *AdminPlayersController) Owner(ctx httpctx.Context) *web.Response {
-	player, _, conn, dialect, resp := r.target(ctx)
+	player, _, resp := r.target(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -82,7 +80,7 @@ func (r *AdminPlayersController) Owner(ctx httpctx.Context) *web.Response {
 	if uid <= 0 {
 		return validationFailed(ctx, map[string][]string{"uid": {vRequired(ctx, "uid")}})
 	}
-	users := repo.NewUserRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx.Raw())
 	owner, err := users.FindByID(uid)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -92,7 +90,7 @@ func (r *AdminPlayersController) Owner(ctx httpctx.Context) *web.Response {
 			"code": 1, "message": t(ctx, "admin.users.operations.non-existent"),
 		})
 	}
-	if err := repo.NewPlayerRepository(conn, dialect).UpdateOwner(player.PID, uid); err != nil {
+	if err := repo.NewPlayerRepository(ctx.Raw()).UpdateOwner(player.PID, uid); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
@@ -102,7 +100,7 @@ func (r *AdminPlayersController) Owner(ctx httpctx.Context) *web.Response {
 
 // Texture 处理 PUT /admin/players/{player}/textures。
 func (r *AdminPlayersController) Texture(ctx httpctx.Context) *web.Response {
-	player, _, conn, dialect, resp := r.target(ctx)
+	player, _, resp := r.target(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -112,7 +110,7 @@ func (r *AdminPlayersController) Texture(ctx httpctx.Context) *web.Response {
 		return validationFailed(ctx, map[string][]string{"type": {vIn(ctx, "type")}})
 	}
 	if tid > 0 {
-		texture, err := repo.NewTextureRepository(conn, dialect).FindByTid(tid)
+		texture, err := repo.NewTextureRepository(ctx.Raw()).FindByTid(tid)
 		if err != nil {
 			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 		}
@@ -128,7 +126,7 @@ func (r *AdminPlayersController) Texture(ctx httpctx.Context) *web.Response {
 	} else {
 		tidCape = tid
 	}
-	if err := repo.NewPlayerRepository(conn, dialect).
+	if err := repo.NewPlayerRepository(ctx.Raw()).
 		UpdateTextures(player.PID, tidSkin, tidCape); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -139,33 +137,32 @@ func (r *AdminPlayersController) Texture(ctx httpctx.Context) *web.Response {
 
 // Delete 处理 DELETE /admin/players/{player}。
 func (r *AdminPlayersController) Delete(ctx httpctx.Context) *web.Response {
-	player, _, conn, dialect, resp := r.target(ctx)
+	player, _, resp := r.target(ctx)
 	if resp != nil {
 		return resp
 	}
-	if err := repo.NewPlayerRepository(conn, dialect).Delete(player.PID); err != nil {
+	if err := repo.NewPlayerRepository(ctx.Raw()).Delete(player.PID); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 0, "message": t(ctx, "admin.players.delete.success")})
 }
 
-func (r *AdminPlayersController) target(ctx httpctx.Context) (*model.PlayerDetail,
-	*model.User, *sql.DB, *db.Dialect, *web.Response) {
-	admin, conn, dialect, resp := requireAdmin(ctx)
+func (r *AdminPlayersController) target(ctx httpctx.Context) (*model.PlayerDetail, *model.User, *web.Response) {
+	admin, resp := requireAdmin(ctx)
 	if resp != nil {
-		return nil, nil, nil, nil, resp
+		return nil, nil, resp
 	}
 	pid := ctx.Request().RouteInt("player")
-	players := repo.NewPlayerRepository(conn, dialect)
+	players := repo.NewPlayerRepository(ctx.Raw())
 	player, err := players.FindDetailByID(pid)
 	if err != nil {
-		return nil, nil, nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
+		return nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if player == nil {
-		return nil, nil, nil, nil, ctx.Response().String(nethttp.StatusNotFound, "Not Found")
+		return nil, nil, ctx.Response().String(nethttp.StatusNotFound, "Not Found")
 	}
 	if player.UID != admin.UID && player.Permission >= admin.Permission {
-		return nil, nil, nil, nil, ctx.Response().String(nethttp.StatusForbidden, "Forbidden")
+		return nil, nil, ctx.Response().String(nethttp.StatusForbidden, "Forbidden")
 	}
-	return player, admin, conn, dialect, nil
+	return player, admin, nil
 }

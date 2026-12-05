@@ -5,61 +5,31 @@ import (
 	"testing"
 )
 
-func TestConnectionFromURL(t *testing.T) {
-	cases := map[string]string{
-		"sqlite:/tmp/e2e.sqlite":                         "sqlite",
-		"sqlite3::memory:":                               "sqlite",
-		"mysql://user:pass@127.0.0.1:3306/blessing_skin": "mysql",
-		"mariadb://user:pass@127.0.0.1:3306/db":          "mariadb",
-		"postgres://user:pass@127.0.0.1:5432/db":         "pgsql",
-		"pgsql://user:pass@127.0.0.1:5432/db":            "pgsql",
-		"sqlsrv://user:pass@127.0.0.1:1433/db":           "sqlsrv",
-		"":                                               "",
-		"nonsense":                                       "",
-		"redis://127.0.0.1:6379":                         "",
-	}
+// StorageRoot 优先读环境变量，其次读 .env，最后回落到 storage。
+func TestStorageRootFromEnv(t *testing.T) {
+	Reset()
+	t.Cleanup(Reset)
 
-	for url, want := range cases {
-		if got := connectionFromURL(url); got != want {
-			t.Errorf("connectionFromURL(%q) = %q, want %q", url, got, want)
-		}
+	t.Setenv("NEOSKIN_STORAGE_ROOT", "/tmp/neoskin-storage")
+
+	if got := StorageRoot(); got != "/tmp/neoskin-storage" {
+		t.Fatalf("StorageRoot() = %q, want /tmp/neoskin-storage", got)
 	}
 }
 
-// bootstrap 在合成 `DATABASE_URL` 后会删掉 `DB_CONNECTION`，这里验证运行时能还原。
-func TestEnvRestoresDBConnection(t *testing.T) {
-	previous, existed := os.LookupEnv("DB_CONNECTION")
-	_ = os.Unsetenv("DB_CONNECTION")
+// 没有配置时使用默认目录。
+func TestStorageRootDefault(t *testing.T) {
+	previous, existed := os.LookupEnv("NEOSKIN_STORAGE_ROOT")
+	_ = os.Unsetenv("NEOSKIN_STORAGE_ROOT")
 	t.Cleanup(func() {
 		if existed {
-			_ = os.Setenv("DB_CONNECTION", previous)
-			return
+			_ = os.Setenv("NEOSKIN_STORAGE_ROOT", previous)
 		}
-		_ = os.Unsetenv("DB_CONNECTION")
 	})
+	Reset()
+	t.Cleanup(Reset)
 
-	t.Setenv("DATABASE_URL", "sqlite:/tmp/neoskin-e2e.sqlite")
-
-	if got := env("DB_CONNECTION"); got != "sqlite" {
-		t.Fatalf("env(DB_CONNECTION) = %q, want sqlite", got)
-	}
-}
-
-// 没有 DATABASE_URL 时也不该凭空造出驱动名。
-func TestEnvWithoutURLIsEmpty(t *testing.T) {
-	previous, existed := os.LookupEnv("DB_CONNECTION")
-	_ = os.Unsetenv("DB_CONNECTION")
-	t.Cleanup(func() {
-		if existed {
-			_ = os.Setenv("DB_CONNECTION", previous)
-			return
-		}
-		_ = os.Unsetenv("DB_CONNECTION")
-	})
-
-	t.Setenv("DATABASE_URL", "")
-
-	if got := env("DB_CONNECTION"); got != "" {
-		t.Fatalf("env(DB_CONNECTION) = %q, want empty", got)
+	if got := StorageRoot(); got != "storage" {
+		t.Fatalf("StorageRoot() = %q, want storage", got)
 	}
 }

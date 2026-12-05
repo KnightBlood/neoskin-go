@@ -11,7 +11,6 @@ import (
 
 	"neoskin/app/facades"
 	localeMiddleware "neoskin/app/http/middleware"
-	"neoskin/internal/runtime"
 	"neoskin/internal/service"
 )
 
@@ -73,11 +72,11 @@ func (r *AdminOptionsController) OptionsGroup(ctx httpctx.Context) *web.Response
 	if !ok {
 		return ctx.Response().String(nethttp.StatusNotFound, "Not Found")
 	}
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	method := ctx.Request().Method()
 	if method != nethttp.MethodGet {
 		if group == "options" {
@@ -139,11 +138,7 @@ func (r *AdminOptionsController) Options(ctx httpctx.Context) *web.Response {
 
 // OptionsPage 处理 GET /admin/options（POST 仍由 Options 保存）。
 func (r *AdminOptionsController) OptionsPage(ctx httpctx.Context) *web.Response {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	locale := localeMiddleware.LocaleOf(ctx)
 
 	if ctx.Request().Method() == nethttp.MethodPost {
@@ -196,11 +191,7 @@ func (r *AdminOptionsController) CustomizePage(ctx httpctx.Context) *web.Respons
 	if resp != nil {
 		return resp
 	}
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	keys := []string{
 		"home_pic_url", "favicon_url", "transparent_navbar", "hide_intro", "fixed_bg",
 		"copyright_prefer", "copyright_text", "custom_css", "custom_js",
@@ -235,11 +226,7 @@ func (r *AdminOptionsController) Score(ctx httpctx.Context) *web.Response {
 
 // ScorePage 处理 GET /admin/score（POST 仍由 Score 保存）。
 func (r *AdminOptionsController) ScorePage(ctx httpctx.Context) *web.Response {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 
 	if ctx.Request().Method() == nethttp.MethodPost {
 		from := ctx.Request().Input("sign_score_from")
@@ -293,11 +280,7 @@ func (r *AdminOptionsController) ResourcePage(ctx httpctx.Context) *web.Response
 	if resp != nil {
 		return resp
 	}
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	keys := []string{
 		"force_ssl", "auto_detect_asset_url", "cache_expire_time", "cdn_address",
 		"enable_avatar_cache", "enable_preview_cache",
@@ -310,11 +293,11 @@ func (r *AdminOptionsController) ResourcePage(ctx httpctx.Context) *web.Response
 }
 
 func (r *AdminOptionsController) handle(ctx httpctx.Context, keys []string) *web.Response {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 
 	if ctx.Request().Method() != nethttp.MethodPost && ctx.Request().Method() != nethttp.MethodPut {
 		values := make(httpctx.Json, len(keys))

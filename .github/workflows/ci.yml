@@ -211,5 +211,4 @@ jobs:
           docker exec ${{ job.services.database.id }}
           /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa
           -P "${{ matrix.password }}" -Q "CREATE DATABASE blessingskin"
-      - run: go test ./internal/db -run TestMatrix -v -count=1
       - run: go test ./internal/repo -run TestRepositoriesMatrix -v -count=1

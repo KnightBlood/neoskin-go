@@ -36,7 +36,7 @@
 | --- | --- |
 | Go | 1.27（`go.mod`） |
 | 框架 | `go.laravel.com` v0.2.0 |
-| 数据访问 | `database/sql` + 驱动（mysql / pgx / sqlite3 / go-mssqldb），查询层 `internal/repo`，DDL `internal/db/schema.go` |
+| 数据访问 | 框架 `go.laravel.com/db`：模型 `models/`、查询构造器 `db.Table`、迁移 `database/migrations`；`internal/repo` 只做模型→领域结构映射 |
 | 数据库 | SQLite / MySQL / MariaDB / PostgreSQL / SQL Server（业务数据层五方言全支持；框架驱动 `db/sqlsrv` 为占位） |
 | 模板 | Go `html/template`（`internal/view`） |
 | 前端 | webpack + yarn 1.x（复用现有产物） |
@@ -70,7 +70,7 @@ go test ./... -race -count=1        # 数据竞争（CI `race-coverage` job）
 - [ ] `go build` 无错误
 - [ ] 路由注册成功（`go run . route:list`，业务路由与 PHP 的 174 条一致）
 - [ ] 数据库安装/迁移在 SQLite / MySQL / MariaDB / PostgreSQL / SQL Server 五种库执行无错误
-- [ ] 数据库矩阵测试通过（`go test ./internal/db -run TestMatrix`、`go test ./internal/repo -run TestRepositoriesMatrix`；
+- [ ] 数据库矩阵测试通过（`go test ./internal/repo -run TestRepositoriesMatrix`；
       本地用 `tools\scripts\db.cmd`，CI 用 `db-matrix` job 起真库）
 - [ ] 存量数据可正常读取
 - [ ] bcrypt 密码验证通过

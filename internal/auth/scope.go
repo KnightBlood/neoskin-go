@@ -6,7 +6,6 @@ import (
 	"neoskin/internal/oauth"
 	"neoskin/internal/php"
 	"neoskin/internal/repo"
-	"neoskin/internal/runtime"
 )
 
 // BearerToken 解析并校验 Authorization: Bearer <JWT>。
@@ -30,7 +29,7 @@ func BearerToken(r *web.Request, users *repo.UserRepository) (*repo.OAuthAccessT
 		return nil, nil
 	}
 
-	repository := repo.NewOAuthRepository(users.DB, users.Dialect)
+	repository := repo.NewOAuthRepository(users.Context())
 	token, err := repository.FindAccessToken(jti)
 	if err != nil {
 		return nil, err
@@ -48,12 +47,7 @@ func BearerToken(r *web.Request, users *repo.UserRepository) (*repo.OAuthAccessT
 type Authenticate struct{}
 
 func (Authenticate) Handle(r *web.Request, next web.Next) *web.Response {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	users := repo.NewUserRepository(conn, dialect)
+	users := repo.NewUserRepository(r)
 	token, err := BearerToken(r, users)
 	if err != nil {
 		return web.Fail(err)

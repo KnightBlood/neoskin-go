@@ -1,14 +1,17 @@
 # NeoSkinGo
 
-> 最后更新：2026-12-04
+> 最后更新：2026-12-05
 
 > 仓库：<https://github.com/KnightBlood/neoskin-go>
 > CI：<https://github.com/KnightBlood/neoskin-go/actions/workflows/ci.yml>
 
 Laravel Go（`go.laravel.com`）实现的 **NeoSkin** 后端（Minecraft 皮肤托管平台），迁移自 `blessing-skin-server-Laravel13`（6.0.11_patch）。
 
-> **当前状态：迁移完成（2026-12-04 校准）。**
+> **当前状态：迁移完成（2026-12-05 校准）。**
 > 框架已从 Goravel 换成官方 `go.laravel.com v0.2.0`，Goravel/GORM 依赖与代码全部移除。
+> 数据访问也已完全切到框架：17 张表由框架 migrations + schema builder 建立，
+> 查询统一走 `models`（Eloquent 风格）与 `db.Table` 查询构造器，手写 SQL/DDL 与
+> `go-mssqldb` 依赖已删除。
 > 已实现认证/找回/邮箱验证、OAuth2、用户中心、皮肤库、管理端全部页面、安装向导、
 > 在线更新与四库矩阵；CI 五个 job 全绿。
 > 具体剩余项以 [PROGRESS.md](./PROGRESS.md)、[ACCEPTANCE.md](./ACCEPTANCE.md) 为准。
@@ -17,12 +20,12 @@ Laravel Go（`go.laravel.com`）实现的 **NeoSkin** 后端（Minecraft 皮肤�
 
 - **语言**：Go 1.27（`go.mod`）
 - **框架**：`go.laravel.com v0.2.0`（Laravel 风格：路由、中间件、会话、CSRF、校验、迁移、控制台）
-- **数据访问**：`database/sql` + 各驱动（`go-sql-driver/mysql`、`jackc/pgx/v5`、`ncruces/go-sqlite3`），
-  查询层在 `internal/repo`，建表在 `internal/db/schema.go`
-- **数据库**：SQLite / MySQL / MariaDB / PostgreSQL / SQL Server。
-  业务数据层（`internal/db` + `internal/repo`）五方言全支持，CI 用真库跑矩阵；
-  框架侧驱动 `db/sqlsrv` 目前是占位（`laravel-go` 尚无 SQL Server 方言），
-  走框架 ORM 的路径会返回明确的「暂不支持」，走自家 repo 的路径可用
+- **数据访问**：框架 `go.laravel.com/db`（查询构造器 + `model` ORM）。
+  表结构定义在 `database/migrations`，模型在 `models`，仓储（`internal/repo`）
+  只负责把模型映射回 PHP 兼容的领域结构，不再包含任何 SQL 字符串
+- **数据库**：SQLite / MySQL / MariaDB / PostgreSQL。
+  SQL Server 目前不支持：`laravel-go` 尚无 sqlsrv 方言，`db/sqlsrv` 保留为占位驱动，
+  `.env` 写成 sqlsrv 时会得到明确的「暂不支持」提示
 - **认证**：Session + Cookie / OAuth2（Passport 兼容）
 - **模板**：Go `html/template`（`internal/view`）
 - **前端**：legacy `public/app`（webpack + yarn 1.x）+ NeoSkin 共享前端 `public/app-next`（React 19 / Vite 8，`FRONTEND_MODE=legacy|next`）
@@ -43,11 +46,12 @@ NeoSkinGo/
 │       ├── controllers/      # 控制器（保持 PHP 控制器形状）
 │       ├── httpctx/          # http.Context 适配层（输入、参数、会话、响应）
 │       └── middleware/
-├── internal/                 # auth / captcha / db / i18n / mailer / minecraft / model /
-│                             # oauth / php / plugin / repo / resources / runtime /
-│                             # service / storage / update / view
+├── internal/                 # auth / captcha / dbtest / i18n / mailer / minecraft /
+│                             # model / oauth / php / plugin / repo / resources /
+│                             # runtime / service / storage / update / view
+├── models/                   # 框架 ORM 模型（17 张表，ID + db 标签映射原列名）
 ├── db/sqlsrv/                # SQL Server 占位驱动（返回「暂不支持」）
-├── database/                 # 迁移与种子
+├── database/migrations/      # schema builder 迁移（与 PHP 迁移逐列对齐）
 ├── resources/                # 视图模板与语言包
 ├── public/                   # 静态资源（app/、app-next/）
 ├── scripts/                  # 运维脚本

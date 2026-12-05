@@ -378,7 +378,7 @@ WebP 编码器（纯 Go 或 cgo 方案，需在 `go.mod` 记录选型）。需�
 ### Phase 0：项目骨架（1-2 天）
 - [x] 初始化 Go module + Goravel 项目
 - [x] 配置数据库连接（SQLite / MySQL / MariaDB / PostgreSQL / SQL Server）
-- [x] 移植全部 17 张表的 migration（`internal/db` 原生 SQL；不要用 AutoMigrate 改结构）
+- [x] 移植全部 17 张表的 migration（现为框架 `database/migrations` + schema builder）
 - [x] 验证 `go build` + 数据库连接
 
 ### Phase 0.5：数据库矩阵（1-2 天）

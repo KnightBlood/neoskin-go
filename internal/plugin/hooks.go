@@ -1,14 +1,13 @@
 package plugin
 
 import (
-	"database/sql"
+	"context"
 	"sort"
 	"sync"
 
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
-	"neoskin/internal/db"
 	"neoskin/internal/php"
 	"neoskin/internal/repo"
 )
@@ -247,11 +246,11 @@ func (h *Hook) PushedMiddlewares() []web.Middleware {
 // Notification::send 以 SiteMessage 写入 notifications 表（database channel）；
 // 无 communication 关联时 data 仅含 title/content。uids 与 PHP Arr::wrap($users)
 // 的 User 模型数组对应（Go 插件以 uid 指定通知对象）。
-func (h *Hook) SendNotification(uids []int, title, content string, conn *sql.DB, dialect *db.Dialect) error {
-	if len(uids) == 0 || conn == nil {
+func (h *Hook) SendNotification(ctx context.Context, uids []int, title, content string) error {
+	if len(uids) == 0 || ctx == nil {
 		return nil
 	}
-	notifications := repo.NewNotificationRepository(conn, dialect)
+	notifications := repo.NewNotificationRepository(ctx)
 	now := php.Now()
 	payload := map[string]any{"title": title, "content": content}
 	for _, uid := range uids {

@@ -29,7 +29,7 @@ type languageLineJSON struct {
 
 // List 处理 GET /admin/i18n/list。
 func (r *TranslationsController) List(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -38,7 +38,7 @@ func (r *TranslationsController) List(ctx httpctx.Context) *web.Response {
 		page = 1
 	}
 	const perPage = 10
-	lines := repo.NewLanguageLineRepository(conn, dialect)
+	lines := repo.NewLanguageLineRepository(ctx.Raw())
 	total, err := lines.Count()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -59,7 +59,7 @@ func (r *TranslationsController) List(ctx httpctx.Context) *web.Response {
 
 // Create 处理 POST /admin/i18n（成功后 302 到 /admin/i18n）。
 func (r *TranslationsController) Create(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -80,7 +80,7 @@ func (r *TranslationsController) Create(ctx httpctx.Context) *web.Response {
 		return validationFailed(ctx, errs)
 	}
 	locale := ctx.Request().Input("lang", "zh_CN")
-	if err := repo.NewLanguageLineRepository(conn, dialect).
+	if err := repo.NewLanguageLineRepository(ctx.Raw()).
 		Create(group, key, locale, text); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -96,7 +96,7 @@ func (r *TranslationsController) Create(ctx httpctx.Context) *web.Response {
 
 // Update 处理 PUT /admin/i18n/{line}。
 func (r *TranslationsController) Update(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -106,7 +106,7 @@ func (r *TranslationsController) Update(ctx httpctx.Context) *web.Response {
 		return validationFailed(ctx, map[string][]string{"text": {vRequired(ctx, "text")}})
 	}
 	locale := ctx.Request().Input("lang", "zh_CN")
-	lines := repo.NewLanguageLineRepository(conn, dialect)
+	lines := repo.NewLanguageLineRepository(ctx.Raw())
 	line, err := lines.Find(id)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -122,12 +122,12 @@ func (r *TranslationsController) Update(ctx httpctx.Context) *web.Response {
 
 // Delete 处理 DELETE /admin/i18n/{line}。
 func (r *TranslationsController) Delete(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
 	id := ctx.Request().RouteInt("line")
-	lines := repo.NewLanguageLineRepository(conn, dialect)
+	lines := repo.NewLanguageLineRepository(ctx.Raw())
 	if line, _ := lines.Find(id); line == nil {
 		return ctx.Response().String(nethttp.StatusNotFound, "Not Found")
 	}

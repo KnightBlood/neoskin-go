@@ -2,7 +2,6 @@ package update
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,7 +9,9 @@ import (
 	"strings"
 	"sync"
 
-	"neoskin/internal/db"
+	laraveldb "go.laravel.com/db"
+
+	"neoskin/database/migrations"
 	"neoskin/internal/runtime"
 	"neoskin/internal/service"
 )
@@ -98,17 +99,13 @@ func EnsureUpgraded(ctx context.Context) error {
 		return nil
 	}
 
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return err
-	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx)
 	if !NeedsUpdate(options.Get("version")) {
 		upgraded = true
 		return nil
 	}
 
-	if err := Run(ctx, conn, dialect); err != nil {
+	if err := Run(ctx); err != nil {
 		return err
 	}
 	upgraded = true
@@ -117,13 +114,14 @@ func EnsureUpgraded(ctx context.Context) error {
 }
 
 // Run 执行一次完整 update（PHP App\Console\Commands\UpdateCommand）。
-func Run(ctx context.Context, conn *sql.DB, dialect *db.Dialect) error {
+func Run(ctx context.Context) error {
 	// 先补表：`update` 也可能在「代码已升级、库还是空/半旧」时被调用。
-	if _, err := db.NewInstaller(conn, dialect).Install(ctx); err != nil {
+	conn := laraveldb.From(ctx)
+	if _, err := (laraveldb.Migrator{DB: conn, Migrations: migrations.All}).Migrate(ctx); err != nil {
 		return err
 	}
 
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx)
 	stored := options.Get("version")
 	version := AppVersion()
 

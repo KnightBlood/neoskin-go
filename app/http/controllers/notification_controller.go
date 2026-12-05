@@ -23,7 +23,7 @@ func NewNotificationController() *NotificationController {
 
 // Inbox 处理 GET /user/inbox、/api/user/inbox。
 func (r *NotificationController) Inbox(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -43,7 +43,7 @@ func (r *NotificationController) Inbox(ctx httpctx.Context) *web.Response {
 	if perPage > 100 {
 		perPage = 100
 	}
-	notifications := repo.NewNotificationRepository(conn, dialect)
+	notifications := repo.NewNotificationRepository(ctx.Raw())
 	total, _ := notifications.CountByUser(user.UID)
 	unread, _ := notifications.CountUnreadByUser(user.UID)
 	rows, err := notifications.PageByUser(user.UID, perPage, (page-1)*perPage)
@@ -68,7 +68,7 @@ func (r *NotificationController) Inbox(ctx httpctx.Context) *web.Response {
 
 // Message 处理 GET /user/inbox/{id}、/api/user/inbox/{id}：返回详情并标记已读。
 func (r *NotificationController) Message(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -78,7 +78,7 @@ func (r *NotificationController) Message(ctx httpctx.Context) *web.Response {
 		})
 	}
 	id := ctx.Request().Route("id")
-	notifications := repo.NewNotificationRepository(conn, dialect)
+	notifications := repo.NewNotificationRepository(ctx.Raw())
 	row, err := notifications.FindByUser(user.UID, id)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -105,7 +105,7 @@ func (r *NotificationController) Message(ctx httpctx.Context) *web.Response {
 
 // Read 处理 POST /user/notifications/{id}、/api/user/notifications/{id}。
 func (r *NotificationController) Read(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -115,7 +115,7 @@ func (r *NotificationController) Read(ctx httpctx.Context) *web.Response {
 		})
 	}
 	id := ctx.Request().Route("id")
-	notifications := repo.NewNotificationRepository(conn, dialect)
+	notifications := repo.NewNotificationRepository(ctx.Raw())
 	row, err := notifications.FindByUser(user.UID, id)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -138,7 +138,7 @@ func nullIfEmpty(value string) any {
 
 // Unread 处理 GET /api/user/notifications（PHP 返回未读列表）。
 func (r *NotificationController) Unread(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -147,7 +147,7 @@ func (r *NotificationController) Unread(ctx httpctx.Context) *web.Response {
 			"message": "Unauthenticated.",
 		})
 	}
-	notifications := repo.NewNotificationRepository(conn, dialect)
+	notifications := repo.NewNotificationRepository(ctx.Raw())
 	rows, err := notifications.PageByUser(user.UID, 100, 0)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -164,7 +164,7 @@ func (r *NotificationController) Unread(ctx httpctx.Context) *web.Response {
 
 // Send 处理 POST /admin/notifications/send、/api/admin/notifications。
 func (r *NotificationController) Send(ctx httpctx.Context) *web.Response {
-	admin, conn, dialect, resp := requireAdmin(ctx)
+	admin, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -200,7 +200,7 @@ func (r *NotificationController) Send(ctx httpctx.Context) *web.Response {
 	}
 	audienceJSON, _ := json.Marshal(audience)
 	now := php.Now()
-	communications := repo.NewCommunicationRepository(conn, dialect)
+	communications := repo.NewCommunicationRepository(ctx.Raw())
 	row := repo.CommunicationRow{
 		AuthorID: admin.UID, Title: title, Kind: repo.CommunicationMessage,
 		Status: repo.CommunicationPublished, Editor: "source", Source: content,
@@ -213,8 +213,8 @@ func (r *NotificationController) Send(ctx httpctx.Context) *web.Response {
 	}
 	row.ID = id
 
-	users := repo.NewUserRepository(conn, dialect)
-	notifications := repo.NewNotificationRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx.Raw())
+	notifications := repo.NewNotificationRepository(ctx.Raw())
 	ids, err := users.IdsForAudience(receiver, uid, email)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())

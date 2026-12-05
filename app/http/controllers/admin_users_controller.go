@@ -1,14 +1,12 @@
 package controllers
 
 import (
-	"database/sql"
 	nethttp "net/http"
 
 	httpctx "neoskin/app/http/httpctx"
 
 	"go.laravel.com/web"
 
-	"neoskin/internal/db"
 	"neoskin/internal/model"
 	"neoskin/internal/php"
 	"neoskin/internal/repo"
@@ -22,7 +20,7 @@ func NewAdminUsersController() *AdminUsersController {
 
 // List 处理 GET /admin/users/list、/api/admin/users。
 func (r *AdminUsersController) List(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -33,7 +31,7 @@ func (r *AdminUsersController) List(ctx httpctx.Context) *web.Response {
 		page = 1
 	}
 	const perPage = 10
-	users := repo.NewUserRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx.Raw())
 	total, err := users.AdminCount(q)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -53,7 +51,7 @@ func (r *AdminUsersController) List(ctx httpctx.Context) *web.Response {
 
 // Email 处理 PUT /admin/users/{user}/email。
 func (r *AdminUsersController) Email(ctx httpctx.Context) *web.Response {
-	target, _, conn, dialect, resp := r.target(ctx)
+	target, _, resp := r.target(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -62,7 +60,7 @@ func (r *AdminUsersController) Email(ctx httpctx.Context) *web.Response {
 	if email == "" {
 		return validationFailed(ctx, map[string][]string{"email": {vRequired(ctx, "email")}})
 	}
-	users := repo.NewUserRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx.Raw())
 	if count, _ := users.CountByEmail(email); count > 0 &&
 		(email != target.Email) {
 		return validationFailed(ctx, map[string][]string{
@@ -77,7 +75,7 @@ func (r *AdminUsersController) Email(ctx httpctx.Context) *web.Response {
 
 // Nickname 处理 PUT /admin/users/{user}/nickname。
 func (r *AdminUsersController) Nickname(ctx httpctx.Context) *web.Response {
-	target, _, conn, dialect, resp := r.target(ctx)
+	target, _, resp := r.target(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -87,7 +85,7 @@ func (r *AdminUsersController) Nickname(ctx httpctx.Context) *web.Response {
 			"nickname": {vRequired(ctx, "nickname")},
 		})
 	}
-	if err := repo.NewUserRepository(conn, dialect).UpdateNickname(target.UID, nickname); err != nil {
+	if err := repo.NewUserRepository(ctx.Raw()).UpdateNickname(target.UID, nickname); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 0, "message": t(ctx, "admin.users.operations.nickname.success", "new", nickname)})
@@ -95,7 +93,7 @@ func (r *AdminUsersController) Nickname(ctx httpctx.Context) *web.Response {
 
 // Password 处理 PUT /admin/users/{user}/password。
 func (r *AdminUsersController) Password(ctx httpctx.Context) *web.Response {
-	target, _, conn, dialect, resp := r.target(ctx)
+	target, _, resp := r.target(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -109,7 +107,7 @@ func (r *AdminUsersController) Password(ctx httpctx.Context) *web.Response {
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	if err := repo.NewUserRepository(conn, dialect).UpdatePassword(target.UID, hashed); err != nil {
+	if err := repo.NewUserRepository(ctx.Raw()).UpdatePassword(target.UID, hashed); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 0, "message": t(ctx, "admin.users.operations.password.success")})
@@ -117,7 +115,7 @@ func (r *AdminUsersController) Password(ctx httpctx.Context) *web.Response {
 
 // Permission 处理 PUT /admin/users/{user}/permission。
 func (r *AdminUsersController) Permission(ctx httpctx.Context) *web.Response {
-	target, admin, conn, dialect, resp := r.target(ctx)
+	target, admin, resp := r.target(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -134,7 +132,7 @@ func (r *AdminUsersController) Permission(ctx httpctx.Context) *web.Response {
 	if target.UID == admin.UID {
 		return ctx.Response().String(nethttp.StatusForbidden, "Forbidden")
 	}
-	if err := repo.NewUserRepository(conn, dialect).UpdatePermission(target.UID, permission); err != nil {
+	if err := repo.NewUserRepository(ctx.Raw()).UpdatePermission(target.UID, permission); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 0, "message": t(ctx, "admin.users.operations.permission")})
@@ -142,12 +140,12 @@ func (r *AdminUsersController) Permission(ctx httpctx.Context) *web.Response {
 
 // Score 处理 PUT /admin/users/{user}/score。
 func (r *AdminUsersController) Score(ctx httpctx.Context) *web.Response {
-	target, _, conn, dialect, resp := r.target(ctx)
+	target, _, resp := r.target(ctx)
 	if resp != nil {
 		return resp
 	}
 	score := ctx.Request().InputInt("score", 0)
-	if err := repo.NewUserRepository(conn, dialect).UpdateScore(target.UID, score); err != nil {
+	if err := repo.NewUserRepository(ctx.Raw()).UpdateScore(target.UID, score); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 0, "message": t(ctx, "admin.users.operations.score.success")})
@@ -155,11 +153,11 @@ func (r *AdminUsersController) Score(ctx httpctx.Context) *web.Response {
 
 // Verification 处理 PUT /admin/users/{user}/verification（切换）。
 func (r *AdminUsersController) Verification(ctx httpctx.Context) *web.Response {
-	target, _, conn, dialect, resp := r.target(ctx)
+	target, _, resp := r.target(ctx)
 	if resp != nil {
 		return resp
 	}
-	if err := repo.NewUserRepository(conn, dialect).UpdateVerified(target.UID, !target.Verified); err != nil {
+	if err := repo.NewUserRepository(ctx.Raw()).UpdateVerified(target.UID, !target.Verified); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 0, "message": t(ctx, "admin.users.operations.verification.success")})
@@ -167,35 +165,34 @@ func (r *AdminUsersController) Verification(ctx httpctx.Context) *web.Response {
 
 // Delete 处理 DELETE /admin/users/{user}。
 func (r *AdminUsersController) Delete(ctx httpctx.Context) *web.Response {
-	target, _, conn, dialect, resp := r.target(ctx)
+	target, _, resp := r.target(ctx)
 	if resp != nil {
 		return resp
 	}
-	if err := repo.NewUserRepository(conn, dialect).Delete(target.UID); err != nil {
+	if err := repo.NewUserRepository(ctx.Raw()).Delete(target.UID); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{"code": 0, "message": t(ctx, "admin.users.operations.delete.success")})
 }
 
-func (r *AdminUsersController) target(ctx httpctx.Context) (*model.User, *model.User,
-	*sql.DB, *db.Dialect, *web.Response) {
-	admin, conn, dialect, resp := requireAdmin(ctx)
+func (r *AdminUsersController) target(ctx httpctx.Context) (*model.User, *model.User, *web.Response) {
+	admin, resp := requireAdmin(ctx)
 	if resp != nil {
-		return nil, nil, nil, nil, resp
+		return nil, nil, resp
 	}
 
 	uid := ctx.Request().RouteInt("user")
-	target, err := repo.NewUserRepository(conn, dialect).FindByID(uid)
+	target, err := repo.NewUserRepository(ctx.Raw()).FindByID(uid)
 	if err != nil {
-		return nil, nil, nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
+		return nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if target == nil {
-		return nil, nil, nil, nil, ctx.Response().String(nethttp.StatusNotFound, "Not Found")
+		return nil, nil, ctx.Response().String(nethttp.StatusNotFound, "Not Found")
 	}
 	if target.UID != admin.UID && target.Permission >= admin.Permission {
-		return nil, nil, nil, nil, ctx.Response().String(nethttp.StatusForbidden, "Forbidden")
+		return nil, nil, ctx.Response().String(nethttp.StatusForbidden, "Forbidden")
 	}
-	return target, admin, conn, dialect, nil
+	return target, admin, nil
 }
 
 var _ = nethttp.StatusOK

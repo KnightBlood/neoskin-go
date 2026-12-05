@@ -1,26 +1,31 @@
 package service
 
 import (
-	"database/sql"
+	"context"
 	"strconv"
 	"strings"
 	"sync"
 
-	"neoskin/internal/db"
+	"go.laravel.com/db"
+
+	models "neoskin/models"
 )
 
 // Option 是 options 表的配置服务（带进程内缓存）。
+//
+// 与仓储一样是请求级对象：构造时传入请求（或命令）上下文，首次读取时用
+// 框架的查询构造器一次性载入全部配置。
 type Option struct {
-	DB      *sql.DB
-	Dialect *db.Dialect
+	ctx context.Context
 
 	mu     sync.RWMutex
 	loaded bool
 	items  map[string]string
 }
 
-func NewOption(conn *sql.DB, dialect *db.Dialect) *Option {
-	return &Option{DB: conn, Dialect: dialect, items: map[string]string{}}
+// NewOption 构造配置服务；ctx 为 nil 时只返回默认值（模板兜底场景）。
+func NewOption(ctx context.Context) *Option {
+	return &Option{ctx: ctx, items: map[string]string{}}
 }
 
 // Defaults 对应 config/options.php 中与注册/登录相关的默认值。
@@ -41,7 +46,7 @@ var Defaults = map[string]string{
 }
 
 func (o *Option) load() {
-	if o == nil || o.DB == nil {
+	if o == nil || o.ctx == nil {
 		return
 	}
 	o.mu.Lock()
@@ -51,21 +56,16 @@ func (o *Option) load() {
 	}
 	o.loaded = true
 
-	rows, err := o.DB.Query(db.Rebind(o.Dialect,
-		`SELECT option_name, option_value FROM options`))
+	rows, err := db.Table("options").Select("option_name", "option_value").Get[models.Option](o.ctx)
 	if err != nil {
 		return
 	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var name, value string
-		if err := rows.Scan(&name, &value); err == nil {
-			o.items[name] = value
-		}
+	for _, row := range rows {
+		o.items[row.OptionName] = row.OptionValue
 	}
 }
 
+// Get 读取配置值，缺失时回落到默认值。
 func (o *Option) Get(key string) string {
 	o.load()
 	o.mu.RLock()
@@ -82,6 +82,7 @@ func (o *Option) Get(key string) string {
 	return ""
 }
 
+// Bool 读取布尔配置（兼容 PHP 的 true/false/1/0/on/off/yes）。
 func (o *Option) Bool(key string, fallback bool) bool {
 	value := strings.ToLower(strings.Trim(o.Get(key), "()"))
 	if value == "" {
@@ -91,6 +92,7 @@ func (o *Option) Bool(key string, fallback bool) bool {
 	return value == "true" || value == "1" || value == "yes" || value == "on"
 }
 
+// Int 读取整数配置。
 func (o *Option) Int(key string, fallback int) int {
 	value, err := strconv.Atoi(o.Get(key))
 	if err != nil {
@@ -107,19 +109,30 @@ func (o *Option) Set(key, value string) error {
 	o.items[key] = value
 	o.mu.Unlock()
 
-	update := db.Rebind(o.Dialect,
-		`UPDATE options SET option_value = ? WHERE option_name = ?`)
-	result, err := o.DB.Exec(update, value, key)
+	if o.ctx == nil {
+		return nil
+	}
+
+	affected, err := db.Table("options").
+		WhereEq("option_name", key).
+		Update(o.ctx, db.Values{"option_value": value})
 	if err != nil {
 		return err
 	}
-
-	affected, _ := result.RowsAffected()
 	if affected > 0 {
 		return nil
 	}
 
-	_, err = o.DB.Exec(db.Rebind(o.Dialect,
-		`INSERT INTO options (option_name, option_value) VALUES (?, ?)`), key, value)
-	return err
+	return db.Table("options").Insert(o.ctx, db.Values{
+		"option_name":  key,
+		"option_value": value,
+	})
+}
+
+// Forget 清空进程内缓存（测试用）。
+func (o *Option) Forget() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.loaded = false
+	o.items = map[string]string{}
 }

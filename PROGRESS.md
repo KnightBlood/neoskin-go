@@ -1,18 +1,19 @@
 # NeoSkinGo — 进度快照
 
 > 每次会话结束更新本文件，并在回复末尾给出「进度」一行。
-> 最后更新：2026-12-04（框架迁移完成 + CI 全绿）。
+> 最后更新：2026-12-05（数据层完全迁移到框架 + CI 全绿）。
 > 仓库：<https://github.com/KnightBlood/neoskin-go>
 
-## 0. 框架迁移（2026-12-03 ~ 12-04，已完成）
+## 0. 框架迁移（2026-12-03 ~ 12-05，已完成）
 
-框架从 **Goravel** 换成官方 **laravel-go (go.laravel.com v0.2.0)**，业务代码与数据层保持原样：
+框架从 **Goravel** 换成官方 **laravel-go (go.laravel.com v0.2.0)**；
+2026-12-05 进一步把数据层也完全交给框架（不再保留自研 SQL/DDL）：
 
 | 项 | 状态 |
 | --- | --- |
 | 依赖与入口 | `go.mod` → `go.laravel.com`；`main.go` → `laravel.Run(bootstrap.Options())` |
 | 装配层 | 新增 `bootstrap/app.go`（Options / 驱动 / `Configure` / `Middleware` / `Commands`） |
-| 数据层 | `internal/db` + `internal/repo` **零改动**，仍用原生 SQL 与自研方言（含 sqlsrv） |
+| 数据层 | 框架 migrations（schema builder）建表；17 张表的模型在 `models/`；仓储改用 `db.Table`/`model` 查询，只做模型→领域结构映射；`internal/db`、`internal/db/schema.go`、`cmd/neoskin-db` 与 `go-mssqldb` 已删除 |
 | MSSQL | 预留：`db/sqlsrv` 注册 `sqlsrv/sqlserver/mssql` scheme，启动时给出「暂不支持」明确提示 |
 | HTTP 适配 | 新增 `app/http/httpctx`：把 Goravel `http.Context` 的输入/会话/响应 API 映射到 `*web.Request`/`*web.Response`，控制器仅改 import 与签名 |
 | 中间件 | `locale` / `scope` / `throttle` / `redirect_to_setup` 重写为 laravel-go `Handle(r, next)`；CSRF 排除 `api` |
@@ -30,7 +31,7 @@
 | 未接通唯一路径 | **0** |
 | Go 代码规模 | `internal/` + `app/controllers` 约 50 个文件 |
 | 测试 | `go build ./...` / `go vet ./...` / `go test ./...` 全绿 |
-| 数据库矩阵 | SQLite + MySQL/MariaDB/PostgreSQL/WiltonDB；本机 2026-11-01 实测，CI `db-matrix` job 常备 |
+| 数据库矩阵 | SQLite + MySQL/MariaDB/PostgreSQL（SQL Server 暂不支持，等上游方言）；CI `db-matrix` job 用真库跑 `TestRepositoriesMatrix` |
 
 > 说明：`/{player}.json`、`/csl/{player}.json` 由同一个 `/:player` handler 处理，
 > 已按功能计入覆盖。
@@ -40,8 +41,8 @@
 | 阶段 | 进度 | 说明 |
 | --- | --- | --- |
 | Phase 0 骨架 | 100% | laravel-go v0.2.0、bootstrap 装配、routes、health |
-| Phase 0.5 数据库矩阵 | 100% | 17 表安装器、五库矩阵（本地 + CI 常态） |
-| Phase 1 数据层/模型 | 80% | 全部业务表 + OAuth + Option；更新包元数据走文件系统 |
+| Phase 0.5 数据库矩阵 | 100% | 框架迁移 17 表、四库矩阵（本地 + CI 常态） |
+| Phase 1 数据层/模型 | 100% | 全部业务表模型 + 仓储改查询构造器；更新包元数据走文件系统 |
 | Phase 2 认证/授权 | 100% | 登录/注册/验证码/登出、OAuth2 全端点、Bearer + scope、找回/重置/验证/绑定、`NEOSKIN_APP_KEY` 签名 URL、locale 检测 |
 | Phase 3 业务控制器 | 100% | Auth/User/Player/Closet/Texture/Skinlib/Report + avatar/preview 渲染 |
 | Phase 4 管理端 | 90% | 全部页面与 API 已接通（Users/Players/Closet/Options/Customize/Score/Resource/i18n/Communications/Status/Chart/Plugins/Update）；剩余交互细节对齐 |

@@ -1,13 +1,14 @@
 package repo
 
 import (
+	"context"
 	"crypto/rand"
-	"database/sql"
 	"encoding/hex"
 	"fmt"
 
-	"neoskin/internal/db"
-	"neoskin/internal/php"
+	"go.laravel.com/db"
+
+	models "neoskin/models"
 )
 
 const (
@@ -19,6 +20,7 @@ const (
 	CommunicationWithdrawn    = "withdrawn"
 )
 
+// CommunicationRow 是 comunications 表的一行（对外保持字符串时间）。
 type CommunicationRow struct {
 	ID            int
 	AuthorID      int
@@ -37,150 +39,159 @@ type CommunicationRow struct {
 	UpdatedAt     string
 }
 
-type CommunicationRepository struct {
-	DB      *sql.DB
-	Dialect *db.Dialect
+// CommunicationRepository 是 communications 表的访问层。
+type CommunicationRepository struct{ base }
+
+// NewCommunicationRepository 构造请求级仓储。
+func NewCommunicationRepository(ctx context.Context) *CommunicationRepository {
+	return &CommunicationRepository{base{ctx: ctx}}
 }
 
-func NewCommunicationRepository(conn *sql.DB, dialect *db.Dialect) *CommunicationRepository {
-	return &CommunicationRepository{DB: conn, Dialect: dialect}
-}
-
-func (r *CommunicationRepository) Insert(row CommunicationRow) (int, error) {
-	query := `INSERT INTO communications
-		(author_id, legacy_key, delivery_token, title, kind, status, locale, editor,
-		 source, blocks, audience, published_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-	var id int64
-	args := []any{row.AuthorID, nullString(row.LegacyKey), nullString(row.DeliveryToken),
-		row.Title, row.Kind, row.Status, row.Locale, row.Editor, nullString(row.Source),
-		nullString(row.Blocks), nullString(row.Audience), nullString(row.PublishedAt),
-		nullString(row.CreatedAt), nullString(row.UpdatedAt)}
-	switch r.Dialect.Name {
-	case "pgsql":
-		query += " RETURNING id"
-		if err := r.DB.QueryRow(db.Rebind(r.Dialect, query), args...).Scan(&id); err != nil {
-			return 0, err
-		}
-	case "sqlsrv":
-		query += "; SELECT SCOPE_IDENTITY()"
-		if err := r.DB.QueryRow(db.Rebind(r.Dialect, query), args...).Scan(&id); err != nil {
-			return 0, err
-		}
-	default:
-		result, err := r.DB.Exec(db.Rebind(r.Dialect, query), args...)
-		if err != nil {
-			return 0, err
-		}
-		id, err = result.LastInsertId()
-		if err != nil {
-			return 0, err
-		}
+// values 把行转换为插入/更新用的列值。
+func (row CommunicationRow) values() db.Values {
+	return db.Values{
+		"author_id":      row.AuthorID,
+		"legacy_key":     optional(row.LegacyKey),
+		"delivery_token": optional(row.DeliveryToken),
+		"title":          row.Title,
+		"kind":           row.Kind,
+		"status":         row.Status,
+		"locale":         row.Locale,
+		"editor":         row.Editor,
+		"source":         optional(row.Source),
+		"blocks":         optional(row.Blocks),
+		"audience":       optional(row.Audience),
+		"published_at":   parseTimePtr(row.PublishedAt),
+		"created_at":     parseTimePtr(row.CreatedAt),
+		"updated_at":     parseTimePtr(row.UpdatedAt),
 	}
+}
+
+// Insert 新建通信，返回自增 id。
+func (r *CommunicationRepository) Insert(row CommunicationRow) (int, error) {
+	id, err := db.Table("communications").InsertGetID(r.ctx, row.values())
+	if err != nil {
+		return 0, err
+	}
+
 	return int(id), nil
 }
 
+// Update 更新通信内容（不含 author/legacy_key/delivery_token）。
 func (r *CommunicationRepository) Update(row CommunicationRow) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect, `UPDATE communications SET
-		title = ?, kind = ?, status = ?, locale = ?, editor = ?, source = ?, blocks = ?,
-		audience = ?, published_at = ?, updated_at = ? WHERE id = ?`),
-		row.Title, row.Kind, row.Status, row.Locale, row.Editor, nullString(row.Source),
-		nullString(row.Blocks), nullString(row.Audience), nullString(row.PublishedAt),
-		nullString(row.UpdatedAt), row.ID)
+	values := row.values()
+	delete(values, "author_id")
+	delete(values, "legacy_key")
+	delete(values, "delivery_token")
+	delete(values, "created_at")
+
+	_, err := db.Table("communications").WhereEq("id", row.ID).Update(r.ctx, values)
+
 	return err
 }
 
+// Withdraw 撤回通信。
 func (r *CommunicationRepository) Withdraw(id int) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect,
-		`UPDATE communications SET status = ?, updated_at = ? WHERE id = ?`),
-		CommunicationWithdrawn, php.Now(), id)
+	_, err := db.Table("communications").WhereEq("id", id).Update(r.ctx, db.Values{
+		"status":     CommunicationWithdrawn,
+		"updated_at": now(),
+	})
+
 	return err
 }
 
+// Find 按 id 查通信。
 func (r *CommunicationRepository) Find(id int) (*CommunicationRow, error) {
-	return r.findOne(`WHERE id = ?`, id)
-}
-
-func (r *CommunicationRepository) FindLatestAnnouncement(locale string) (*CommunicationRow, error) {
-	return r.findOne(`WHERE kind = ? AND locale = ? ORDER BY id DESC`, CommunicationAnnouncement, locale)
-}
-
-func (r *CommunicationRepository) findOne(where string, args ...any) (*CommunicationRow, error) {
-	query := `SELECT id, author_id, legacy_key, delivery_token, title, kind, status, locale,
-		editor, source, blocks, audience, published_at, created_at, updated_at
-		FROM communications ` + where + ` LIMIT 1`
-	// SQL Server 不支持 LIMIT；用 TOP 1（这里简单改写）。
-	if r.Dialect.Name == "sqlsrv" {
-		query = `SELECT TOP 1 id, author_id, legacy_key, delivery_token, title, kind, status,
-			locale, editor, source, blocks, audience, published_at, created_at, updated_at
-			FROM communications ` + where
-	}
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query), args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	if !rows.Next() {
+	row, err := db.Table("communications").WhereEq("id", id).First[models.Communication](r.ctx)
+	if db.IsNotFound(err) {
 		return nil, nil
 	}
-	return scanCommunication(rows)
-}
-
-func (r *CommunicationRepository) CountMessages() (int, error) {
-	var count int
-	err := r.DB.QueryRow(db.Rebind(r.Dialect,
-		`SELECT COUNT(*) FROM communications WHERE kind IN (?, ?)`),
-		CommunicationMessage, CommunicationBoth).Scan(&count)
-	return count, err
-}
-
-func (r *CommunicationRepository) PageMessages(limit, offset int) ([]CommunicationRow, error) {
-	query := `SELECT id, author_id, legacy_key, delivery_token, title, kind, status, locale,
-		editor, source, blocks, audience, published_at, created_at, updated_at
-		FROM communications WHERE kind IN (?, ?) ORDER BY id DESC ` +
-		paging(r.Dialect.Name, limit, offset)
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query), CommunicationMessage, CommunicationBoth)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var result []CommunicationRow
-	for rows.Next() {
-		row, err := scanCommunication(rows)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, *row)
-	}
-	return result, rows.Err()
+
+	result := mapCommunication(row)
+
+	return &result, nil
 }
 
-func scanCommunication(rows *sql.Rows) (*CommunicationRow, error) {
-	var row CommunicationRow
-	var legacyKey, deliveryToken, source, blocks, audience, publishedAt, createdAt, updatedAt any
-	if err := rows.Scan(&row.ID, &row.AuthorID, &legacyKey, &deliveryToken, &row.Title,
-		&row.Kind, &row.Status, &row.Locale, &row.Editor, &source, &blocks, &audience,
-		&publishedAt, &createdAt, &updatedAt); err != nil {
+// FindLatestAnnouncement 取某语言下最新的一条公告。
+func (r *CommunicationRepository) FindLatestAnnouncement(locale string) (*CommunicationRow, error) {
+	row, err := db.Table("communications").
+		WhereEq("kind", CommunicationAnnouncement).
+		WhereEq("locale", locale).
+		OrderByDesc("id").
+		First[models.Communication](r.ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, err
 	}
-	row.LegacyKey = stringValue(legacyKey)
-	row.DeliveryToken = stringValue(deliveryToken)
-	row.Source = stringValue(source)
-	row.Blocks = stringValue(blocks)
-	row.Audience = stringValue(audience)
-	row.PublishedAt = db.TimeString(publishedAt)
-	row.CreatedAt = db.TimeString(createdAt)
-	row.UpdatedAt = db.TimeString(updatedAt)
-	return &row, nil
+
+	result := mapCommunication(row)
+
+	return &result, nil
 }
 
-func nullString(value string) any {
-	if value == "" {
-		return nil
+// CountMessages 站内信总数（含 message 与 both）。
+func (r *CommunicationRepository) CountMessages() (int, error) {
+	return db.Table("communications").
+		WhereIn("kind", []string{CommunicationMessage, CommunicationBoth}).
+		Count(r.ctx)
+}
+
+// PageMessages 站内信分页。
+func (r *CommunicationRepository) PageMessages(limit, offset int) ([]CommunicationRow, error) {
+	rows, err := db.Table("communications").
+		WhereIn("kind", []string{CommunicationMessage, CommunicationBoth}).
+		OrderByDesc("id").
+		Limit(limit).
+		Offset(offset).
+		Get[models.Communication](r.ctx)
+	if err != nil {
+		return nil, err
 	}
-	return value
+
+	result := make([]CommunicationRow, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, mapCommunication(row))
+	}
+
+	return result, nil
 }
 
+// mapCommunication 把框架模型转换为行结构。
+func mapCommunication(row models.Communication) CommunicationRow {
+	return CommunicationRow{
+		ID:            int(row.ID),
+		AuthorID:      int(nullableInt64(row.AuthorID)),
+		LegacyKey:     nullable(row.LegacyKey),
+		DeliveryToken: nullable(row.DeliveryToken),
+		Title:         row.Title,
+		Kind:          row.Kind,
+		Status:        row.Status,
+		Locale:        row.Locale,
+		Editor:        row.Editor,
+		Source:        nullable(row.Source),
+		Blocks:        nullable(row.Blocks),
+		Audience:      nullable(row.Audience),
+		PublishedAt:   timeTextPtr(row.PublishedAt),
+		CreatedAt:     timeTextPtr(row.CreatedAt),
+		UpdatedAt:     timeTextPtr(row.UpdatedAt),
+	}
+}
+
+// nullableInt64 把可空 int64 读成 0。
+func nullableInt64(value *int64) int64 {
+	if value == nil {
+		return 0
+	}
+
+	return *value
+}
+
+// RandomHex 生成指定长度的随机十六进制串。
 func RandomHex(length int) string {
 	buffer := make([]byte, (length+1)/2)
 	_, _ = rand.Read(buffer)
@@ -200,20 +211,19 @@ func RandomUUID() string {
 
 // DeliveryCount 统计某条通信投递的站内信数量（notifications.data.communication_id）。
 func (r *CommunicationRepository) DeliveryCount(id int) int {
-	query := `SELECT COUNT(*) FROM notifications WHERE data LIKE ?`
-	var count int
-	_ = r.DB.QueryRow(db.Rebind(r.Dialect, query), "%\"communication_id\":"+itoa(id)+"%").Scan(&count)
+	count, _ := db.Table("notifications").
+		WhereLike("data", like(fmt.Sprintf(`"communication_id":%d`, id)), false).
+		Count(r.ctx)
+
 	return count
 }
 
 // ReadCount 统计某条通信已读的站内信数量。
 func (r *CommunicationRepository) ReadCount(id int) int {
-	query := `SELECT COUNT(*) FROM notifications WHERE data LIKE ? AND read_at IS NOT NULL`
-	var count int
-	_ = r.DB.QueryRow(db.Rebind(r.Dialect, query), "%\"communication_id\":"+itoa(id)+"%").Scan(&count)
-	return count
-}
+	count, _ := db.Table("notifications").
+		WhereLike("data", like(fmt.Sprintf(`"communication_id":%d`, id)), false).
+		WhereNotNull("read_at").
+		Count(r.ctx)
 
-func itoa(value int) string {
-	return fmt.Sprint(value)
+	return count
 }

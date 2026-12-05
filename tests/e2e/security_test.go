@@ -1,6 +1,13 @@
 package e2e
 
 import (
+	"context"
+
+	laraveldb "go.laravel.com/db"
+	"go.laravel.com/db/mysql"
+	"go.laravel.com/db/postgres"
+	"go.laravel.com/db/sqlite"
+
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -9,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"neoskin/internal/db"
 	"neoskin/internal/model"
 	"neoskin/internal/php"
 	"neoskin/internal/repo"
@@ -236,13 +242,14 @@ func sessionCookieValue(t *testing.T, client *http.Client, base string) string {
 // seedSecurityUsers 直接写 SQLite 建两个账号（管理员 / 普通用户）。
 func seedSecurityUsers(t *testing.T, dbPath string) {
 	t.Helper()
-	conn, dialect, err := db.Open(db.Config{Connection: "sqlite", Database: dbPath})
+	conn, err := laraveldb.Open(laraveldb.Config{URL: "sqlite:" + dbPath, BasePath: "."}, sqlite.Driver, mysql.Driver, postgres.Driver)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
+	ctx := conn.Context(context.Background())
 
-	users := repo.NewUserRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx)
 	password, err := php.HashPassword("secret123", 4)
 	if err != nil {
 		t.Fatal(err)
