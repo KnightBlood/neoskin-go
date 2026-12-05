@@ -14,11 +14,13 @@ import (
 	"go.laravel.com/db/mysql"
 	"go.laravel.com/db/postgres"
 	"go.laravel.com/db/sqlite"
+	"go.laravel.com/mail"
 	"go.laravel.com/middleware"
 
 	"neoskin/app/console"
 	"neoskin/database/migrations"
 	"neoskin/db/sqlsrv"
+	"neoskin/internal/mailer"
 	"neoskin/internal/runtime"
 	"neoskin/routes"
 )
@@ -48,7 +50,9 @@ func Options() laravel.Options {
 		},
 		// 建表走框架的 migrate 机制：schema builder + migrations 记录表。
 		Migrations: migrations.All,
-		Configure:  configure,
+		// SMTP 邮件 transport（MAIL_MAILER 可覆盖，未设置时默认 smtp）。
+		Mailers:   map[string]mail.Transport{"smtp": mailer.SMTP{}},
+		Configure: configure,
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			// 与 PHP 一致：api 组不校验 CSRF（第三方用 Bearer token 调用）。
 			m.Replace(middleware.ValidateCSRFToken{Except: []string{"api", "api/*"}})
@@ -60,6 +64,11 @@ func configure(cfg *config.Config, env *config.Env) {
 	// 应用自身的设置从环境变量读，保持与既有 .env 兼容。
 	cfg.App.Name = env.String("APP_NAME", "NeoSkin")
 	cfg.Server.Port = env.Int("SERVER_PORT", env.Int("APP_PORT", 8099))
+
+	// 邮件：默认 smtp transport，发件人沿用 .env 的 MAIL_FROM_*。
+	cfg.Mail.Mailer = env.String("MAIL_MAILER", "smtp")
+	cfg.Mail.FromAddress = env.String("MAIL_FROM_ADDRESS", "hello@example.com")
+	cfg.Mail.FromName = env.String("MAIL_FROM_NAME", "NeoSkin")
 
 	// .env 里的 DB_CONNECTION 是 Laravel 风格的驱动名，laravel-go 会把它
 	// 当成命名连接去查找。驱动已经由 DATABASE_URL 的 scheme 决定，这里把

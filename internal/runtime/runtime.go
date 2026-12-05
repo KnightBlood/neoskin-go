@@ -39,6 +39,12 @@ func dotenv() map[string]string {
 	return dotenvValues
 }
 
+// Env 先读进程环境，再回退到项目根目录的 .env（供没有请求上下文的
+// 包使用，例如 mailer 读 MAIL_* 配置）。
+func Env(key string) string {
+	return env(key)
+}
+
 // StorageRoot 返回纹理/上传的存储根目录（NEOSKIN_STORAGE_ROOT，默认 storage）。
 func StorageRoot() string {
 	if root := env("NEOSKIN_STORAGE_ROOT"); root != "" {

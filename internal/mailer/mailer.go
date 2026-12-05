@@ -1,36 +1,56 @@
-// Package mailer 发送纯 HTML 邮件。
+// Package mailer 提供框架邮件系统的 SMTP transport。
 //
-// 原实现依赖 Goravel 的 Mail 门面；迁移到 laravel-go 后这里只保留应用真正
-// 需要的部分：用 net/smtp 按 .env 里的 MAIL_* 配置投递。未配置 MAIL_HOST 时
-// 直接返回错误，与原实现的降级行为一致。
+// 发送走 go.laravel.com/mail 的 Mailable/Message 门面；这里只保留应用真正
+// 需要的部分：把框架渲染好的 *mail.Email 按 .env 里的 MAIL_* 配置投递出去
+// （net/smtp）。未配置 MAIL_HOST 时返回明确错误，调用方据此给出
+// auth.forgot.failed 之类的提示，与旧实现一致。
+//
+// 有意保持旧实现的线上行为：HTML 存在时按 text/html 发送（框架生成的
+// 纯文本替代正文不投递），邮件头不做 RFC 2047 编码。
 package mailer
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"net"
 	"net/smtp"
-	"os"
 	"strconv"
 	"strings"
+
+	"go.laravel.com/mail"
+
+	"neoskin/internal/runtime"
 )
 
-// Send 发送一封 HTML 邮件。
-func Send(to, subject, html string) error {
-	host := os.Getenv("MAIL_HOST")
+// ErrUnconfigured 表示 MAIL_HOST 未配置，SMTP 无法投递。
+var ErrUnconfigured = errors.New("mail transport is not configured")
+
+// SMTP 是框架 mail.Transport 的 SMTP 实现（驱动名 "smtp"）。
+type SMTP struct{}
+
+// Send 投递一封框架渲染好的邮件。
+func (SMTP) Send(_ context.Context, email *mail.Email) error {
+	host := runtime.Env("MAIL_HOST")
 	if host == "" {
-		return errors.New("mail transport is not configured")
+		return ErrUnconfigured
 	}
 
 	port := envInt("MAIL_PORT", 587)
-	username := os.Getenv("MAIL_USERNAME")
-	password := os.Getenv("MAIL_PASSWORD")
-	fromAddress := envOr("MAIL_FROM_ADDRESS", "hello@example.com")
-	fromName := envOr("MAIL_FROM_NAME", "NeoSkin")
+	username := runtime.Env("MAIL_USERNAME")
+	password := runtime.Env("MAIL_PASSWORD")
+	from := email.From.Email
+	if from == "" {
+		from = envOr("MAIL_FROM_ADDRESS", "hello@example.com")
+	}
 	encryption := strings.ToLower(envOr("MAIL_ENCRYPTION", ""))
 
-	address := net.JoinHostPort(host, strconv.Itoa(port))
-	message := buildMessage(fromAddress, fromName, to, subject, html)
+	recipients := addressesOf(email.To, email.CC, email.BCC)
+	if len(recipients) == 0 {
+		return errors.New("mail: the email has no recipients")
+	}
+
+	message := buildMessage(email, from)
 
 	var auth smtp.Auth
 	if username != "" {
@@ -39,13 +59,13 @@ func Send(to, subject, html string) error {
 
 	// 465 走隐式 TLS；587/25 走 STARTTLS（由 smtp.SendMail 自动升级）。
 	if encryption == "ssl" || encryption == "tls" || port == 465 {
-		return sendTLS(address, host, auth, fromAddress, to, message)
+		return sendTLS(net.JoinHostPort(host, strconv.Itoa(port)), host, auth, from, recipients, message)
 	}
 
-	return smtp.SendMail(address, auth, fromAddress, []string{to}, message)
+	return smtp.SendMail(net.JoinHostPort(host, strconv.Itoa(port)), auth, from, recipients, message)
 }
 
-func sendTLS(address, host string, auth smtp.Auth, from, to string, message []byte) error {
+func sendTLS(address, host string, auth smtp.Auth, from string, recipients []string, message []byte) error {
 	conn, err := tls.Dial("tcp", address, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
 	if err != nil {
 		return err
@@ -65,8 +85,10 @@ func sendTLS(address, host string, auth smtp.Auth, from, to string, message []by
 	if err := client.Mail(from); err != nil {
 		return err
 	}
-	if err := client.Rcpt(to); err != nil {
-		return err
+	for _, recipient := range recipients {
+		if err := client.Rcpt(recipient); err != nil {
+			return err
+		}
 	}
 	writer, err := client.Data()
 	if err != nil {
@@ -82,21 +104,54 @@ func sendTLS(address, host string, auth smtp.Auth, from, to string, message []by
 	return client.Quit()
 }
 
-func buildMessage(fromAddress, fromName, to, subject, html string) []byte {
+// buildMessage 把框架的 *mail.Email 编成裸 SMTP 报文（与旧实现同格式）。
+func buildMessage(email *mail.Email, fromAddress string) []byte {
 	headers := []string{
-		"From: " + fromName + " <" + fromAddress + ">",
-		"To: " + to,
-		"Subject: " + subject,
+		"From: " + fromHeaderName(email) + " <" + fromAddress + ">",
+		"To: " + strings.Join(addressesOf(email.To), ", "),
+		"Subject: " + email.Subject,
 		"MIME-Version: 1.0",
-		"Content-Type: text/html; charset=UTF-8",
-		"Auto-Submitted: auto-generated",
 	}
 
-	return []byte(strings.Join(headers, "\r\n") + "\r\n\r\n" + html)
+	if email.HTML != "" {
+		headers = append(headers, "Content-Type: text/html; charset=UTF-8")
+	} else {
+		headers = append(headers, "Content-Type: text/plain; charset=UTF-8")
+	}
+	headers = append(headers, "Auto-Submitted: auto-generated")
+
+	body := email.HTML
+	if body == "" {
+		body = email.Text
+	}
+
+	return []byte(strings.Join(headers, "\r\n") + "\r\n\r\n" + body)
+}
+
+// fromHeaderName 取发件人显示名（框架已按 MAIL_FROM_NAME 配置）。
+func fromHeaderName(email *mail.Email) string {
+	if email.From.Name != "" {
+		return email.From.Name
+	}
+
+	return envOr("MAIL_FROM_NAME", "NeoSkin")
+}
+
+func addressesOf(lists ...[]mail.Address) []string {
+	var addresses []string
+	for _, list := range lists {
+		for _, address := range list {
+			if address.Email != "" {
+				addresses = append(addresses, address.Email)
+			}
+		}
+	}
+
+	return addresses
 }
 
 func envOr(key, fallback string) string {
-	if value := os.Getenv(key); value != "" {
+	if value := runtime.Env(key); value != "" {
 		return value
 	}
 
@@ -104,7 +159,7 @@ func envOr(key, fallback string) string {
 }
 
 func envInt(key string, fallback int) int {
-	value, err := strconv.Atoi(strings.TrimSpace(os.Getenv(key)))
+	value, err := strconv.Atoi(strings.TrimSpace(runtime.Env(key)))
 	if err != nil {
 		return fallback
 	}
