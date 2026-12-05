@@ -16,6 +16,7 @@ import (
 	"go.laravel.com/middleware"
 
 	"neoskin/app/console"
+	"neoskin/database/migrations"
 	"neoskin/db/sqlsrv"
 	"neoskin/routes"
 )
@@ -43,7 +44,9 @@ func Options() laravel.Options {
 		Commands: []laravel.Command{
 			console.InstallCommand{},
 		},
-		Configure: configure,
+		// 建表走框架的 migrate 机制：schema builder + migrations 记录表。
+		Migrations: migrations.All,
+		Configure:  configure,
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			// 与 PHP 一致：api 组不校验 CSRF（第三方用 Bearer token 调用）。
 			m.Replace(middleware.ValidateCSRFToken{Except: []string{"api", "api/*"}})
