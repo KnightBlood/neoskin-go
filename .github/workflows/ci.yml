@@ -211,4 +211,16 @@ jobs:
           docker exec ${{ job.services.database.id }}
           /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa
           -P "${{ matrix.password }}" -Q "CREATE DATABASE blessingskin"
-      - run: go test ./internal/repo -run TestRepositoriesMatrix -v -count=1
+      - name: Repository matrix
+        shell: bash
+        run: |
+          set +e
+          go test ./internal/repo -run TestRepositoriesMatrix -v -count=1 2>&1 | tee matrix.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            # 失败时把关键行转成注解：日志本身需要登录才能看，注解匿名可读。
+            grep -E "matrix_test\.go:|FATAL|ERROR|panic|failed to" matrix.log | head -10 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit "$status"
+          fi
