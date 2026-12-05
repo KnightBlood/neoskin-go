@@ -161,7 +161,7 @@ func mapTexture(row models.Texture) model.Texture {
 		Hash:     row.Hash,
 		Size:     int(row.Size),
 		Uploader: int(row.Uploader),
-		Public:   row.Public,
+		Public:   row.Public != 0,
 		UploadAt: timeText(row.UploadAt),
 		Likes:    int(row.Likes),
 	}

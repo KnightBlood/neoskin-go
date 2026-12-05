@@ -64,7 +64,7 @@ func (r *TextureRepository) Insert(name, textureType, hash string, size, uploade
 		"hash":      hash,
 		"size":      size,
 		"uploader":  uploader,
-		"public":    isPublic,
+		"public":    publicFlag(isPublic),
 		"upload_at": parseTime(uploadAt),
 		"likes":     1,
 	})
@@ -73,6 +73,17 @@ func (r *TextureRepository) Insert(name, textureType, hash string, size, uploade
 	}
 
 	return int(tid), nil
+}
+
+// publicFlag 把 bool 转成 `textures.public` 的整数值。
+//
+// 该列是 PHP 的 `tinyInteger`（PostgreSQL 里是 int2），不能直接绑 bool。
+func publicFlag(isPublic bool) int {
+	if isPublic {
+		return 1
+	}
+
+	return 0
 }
 
 // SumSizeByUploader 统计用户已占用的存储空间（score_per_storage）。
@@ -192,7 +203,7 @@ func (r *TextureRepository) UpdateName(tid int, name string) error {
 
 // UpdatePublic 设置公开状态。
 func (r *TextureRepository) UpdatePublic(tid int, public bool) error {
-	_, err := db.Table("textures").WhereEq("tid", tid).Update(r.ctx, db.Values{"public": public})
+	_, err := db.Table("textures").WhereEq("tid", tid).Update(r.ctx, db.Values{"public": publicFlag(public)})
 
 	return err
 }

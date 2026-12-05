@@ -49,13 +49,16 @@ func (Player) TableName() string { return "players" }
 // `type` 是 Go 关键字之外的普通列名，`public` 是 PostgreSQL 保留字；
 // 查询构造器会给标识符加引号，因此都可以直接用。
 type Texture struct {
-	ID       int64     `json:"tid" db:"tid"`
-	Name     string    `json:"name"`
-	Type     string    `json:"type"`
-	Hash     string    `json:"hash"`
-	Size     int64     `json:"size"`
-	Uploader int64     `json:"uploader"`
-	Public   bool      `json:"public"`
+	ID       int64  `json:"tid" db:"tid"`
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Hash     string `json:"hash"`
+	Size     int64  `json:"size"`
+	Uploader int64  `json:"uploader"`
+	// Public 在 PHP 侧是 `tinyInteger`（0 私有 / 1 公开 / 2 私密分享）。
+	// PostgreSQL 的 `tinyInteger` 落成 int2，绑 bool 会报
+	// `unable to encode true into binary format for int2`，所以按整数读。
+	Public   int64     `json:"public"`
 	UploadAt time.Time `json:"upload_at"`
 	Likes    int64     `json:"likes" db:",default"`
 }
