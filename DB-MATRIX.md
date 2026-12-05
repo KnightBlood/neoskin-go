@@ -57,6 +57,7 @@ func TestRepositoriesMatrix(t *testing.T) {
 ## 3. Go 数据层易错点
 
 - **`InsertGetID` 在 PostgreSQL 上固定拼 `RETURNING "id"`**：本项目的自增主键是 `uid` / `pid` / `tid`，直接用会报 `column "id" does not exist`（CI 的 pgsql 作业就是这样挂的）。仓储统一走 `repo.insertID(ctx, 表, 主键列, values)`：PG 分支用 `Select(列).InsertReturning[int64]`，其余方言走驱动的 `LastInsertId`。
+- **`tinyInteger` 列不能用 `bool` 绑定**：`textures.public` 是 PHP 的 `tinyInteger`，PostgreSQL 落成 `int2`，模型绑 `bool` 会报 `unable to encode true into binary format for int2 (OID 21)`。`models.Texture.Public` 因此按 `int64` 读写，仓储用 `publicFlag()` 转 0/1、`row.Public != 0` 还原布尔语义；`users.verified` / `is_dark_mode` / `oauth*.revoked` 在迁移里是真正的 `boolean`，绑 `bool` 没问题。
 
 - **不要用自动迁移改结构**：源项目有 17 张表的精确列类型/默认值/索引。表结构只在
   `database/migrations` 里用 schema builder 声明，列类型逐列对齐 PHP 迁移结果；
