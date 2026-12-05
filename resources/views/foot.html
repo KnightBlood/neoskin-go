@@ -1,0 +1,8 @@
+{{define "foot"}}
+<script src="{{.I18nURL}}" crossorigin="anonymous"></script>
+<script src="{{.AppJS}}" crossorigin="anonymous"></script>
+{{range .PluginScripts}}<script src="{{.}}" crossorigin="anonymous"></script>{{end}}
+{{if .CustomJS}}<script>{{.CustomJS}}</script>{{end}}
+{{.ExtraFoot}}
+
+{{end}}

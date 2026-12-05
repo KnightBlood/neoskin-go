@@ -1,0 +1,4 @@
+{{define "setup_welcome"}}{{template "setup-open" .}}
+    <p>{{t "setup.wizard.welcome.text" "version" .Version}}</p>
+    <a class="btn btn-primary" href="/setup/database">{{t "setup.wizard.welcome.button"}}</a>
+{{template "setup-close" .}}{{end}}

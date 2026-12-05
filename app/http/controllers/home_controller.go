@@ -73,7 +73,7 @@ func (r *HomeController) Index(ctx httpctx.Context) *web.Response {
 		data.IsAdmin = user.IsAdmin()
 	}
 
-	body, err := view.Render("home", data, translator)
+	body, err := renderPage(ctx, translator, "home", data)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}

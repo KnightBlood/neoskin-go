@@ -1,0 +1,22 @@
+{{define "side-menu"}}
+  {{range .}}
+    {{if .Children}}
+      <li class="nav-item {{if .Active}}active menu-open{{end}}">
+        <a href="#" class="nav-link">
+          <i class="nav-icon fas {{.Icon}}"></i>
+          <p>{{.Title}}<i class="right fas fa-angle-left"></i></p>
+        </a>
+        <ul class="nav nav-treeview">
+          {{template "side-menu" .Children}}
+        </ul>
+      </li>
+    {{else}}
+      <li class="nav-item {{if .Active}}active{{end}}">
+        <a href="{{.Link}}" class="nav-link">
+          <i class="nav-icon fas {{.Icon}}"></i>
+          <p>{{.Title}}</p>
+        </a>
+      </li>
+    {{end}}
+  {{end}}
+{{end}}

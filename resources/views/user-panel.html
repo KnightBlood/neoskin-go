@@ -1,0 +1,14 @@
+{{define "user-panel"}}
+        <div class="user-panel mt-3 pb-3 mb-3 d-flex">
+          <div class="image">
+            <picture>
+              <source srcset="{{.AvatarURL}}" type="image/png">
+              <img src="{{.AvatarPNGURL}}" class="img-circle elevation-2" alt="User Image">
+            </picture>
+          </div>
+          <div class="info">
+            <a href="/user/profile" class="d-block" data-mark="nickname">{{.Nickname}}</a>
+            {{if .IsAdmin}}<span class="badge badge-primary">STAFF</span>{{end}}
+          </div>
+        </div>
+{{end}}

@@ -515,7 +515,7 @@ func (r *UserController) Index(ctx httpctx.Context) *web.Response {
 		data.Nickname = user.Email
 	}
 
-	body, err := view.Render("user_index", data, translator)
+	body, err := renderPage(ctx, translator, "user_index", data)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -602,7 +602,7 @@ func (r *UserController) userPageShell(ctx httpctx.Context, titleKey string) (*v
 
 func renderUserPage(ctx httpctx.Context, templateName string, data *view.UserData,
 	translator *i18n.Translator) *web.Response {
-	body, err := view.Render(templateName, data, translator)
+	body, err := renderPage(ctx, translator, templateName, data)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}

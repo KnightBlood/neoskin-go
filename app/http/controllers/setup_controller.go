@@ -378,7 +378,7 @@ func renderSetupPage(ctx httpctx.Context, page, titleKey string,
 		StyleCSS:   view.AssetURL("", view.Asset("style.", ".css", "style.1dd8a8a.css")),
 		SpectreCSS: view.AssetURL("", view.Asset("spectre.", ".css", "spectre.e885dd0.css")),
 	}
-	body, err := view.Render(page, data, translator)
+	body, err := renderPage(ctx, translator, page, data)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}

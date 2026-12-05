@@ -1,0 +1,25 @@
+{{define "user-menu"}}
+<li class="nav-item dropdown user-menu">
+  <a href="#" class="nav-link d-flex align-items-center" data-toggle="dropdown">
+    <picture>
+      <source srcset="{{.AvatarURL}}" type="image/webp">
+      <img src="{{.AvatarPNGURL}}" class="bs-avatar mr-2" alt="User Image">
+    </picture>
+    <span class="d-none d-md-inline d-sm-block" data-mark="nickname">{{.Nickname}}</span>
+  </a>
+
+  <div class="dropdown-menu dropdown-menu-lg dropdown-menu-right">
+    <a class="dropdown-item" href="/user">{{t "general.user-center"}}</a>
+    <a class="dropdown-item" href="/user/profile">{{t "general.profile"}}</a>
+    {{if .IsAdmin}}
+      <div class="dropdown-divider"></div>
+      <a class="dropdown-item" href="/admin">{{t "general.admin-panel"}}</a>
+      <a class="dropdown-item" href="/admin/users">{{t "general.user-manage"}}</a>
+      <a class="dropdown-item" href="/admin/reports">{{t "general.report-manage"}}</a>
+      <a class="dropdown-item" href="#launch-cli">Web CLI</a>
+    {{end}}
+    <div class="dropdown-divider"></div>
+    <a class="dropdown-item" href="#" id="logout-button">{{t "general.logout"}}</a>
+  </div>
+</li>
+{{end}}

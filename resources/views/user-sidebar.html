@@ -1,0 +1,27 @@
+{{define "user-sidebar"}}
+    <aside class="main-sidebar sidebar-{{.SidebarColor}} elevation-3">
+      <a href="/" class="brand-link text-center">
+        <span class="brand-text font-weight-light">{{.SiteName}}</span>
+      </a>
+      <div class="sidebar">
+        {{template "user-panel" .}}
+        <nav class="mt-2">
+          <ul class="nav nav-pills nav-sidebar flex-column nav-child-indent" data-widget="treeview" role="menu">
+            <li class="nav-header">{{t "general.user-center"}}</li>
+            {{template "side-menu" .MenuItems}}
+            <li class="nav-header">{{t "general.explore"}}</li>
+            {{template "side-menu" .ExploreItems}}
+            {{if .IsAdmin}}
+              <li class="nav-header">{{t "general.manage"}}</li>
+              <li class="nav-item">
+                <a class="nav-link" href="/admin">
+                  <i class="nav-icon fas fa-cog"></i>
+                  <p>{{t "general.admin-panel"}}</p>
+                </a>
+              </li>
+            {{end}}
+          </ul>
+        </nav>
+      </div>
+    </aside>
+{{end}}
