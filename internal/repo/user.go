@@ -1,330 +1,262 @@
 package repo
 
 import (
-	"database/sql"
-	"fmt"
-	"strings"
+	"context"
+	"time"
 
-	"neoskin/internal/db"
+	"go.laravel.com/db"
+
 	"neoskin/internal/model"
-	"neoskin/internal/php"
+	models "neoskin/models"
 )
 
-// UserRepository 是 users 表的访问层（原生 SQL，方言由 db.Dialect 决定）。
-type UserRepository struct {
-	DB      *sql.DB
-	Dialect *db.Dialect
+// UserRepository 是 users 表的访问层，查询全部走框架的查询构造器。
+type UserRepository struct{ base }
+
+// NewUserRepository 构造请求级仓储。
+func NewUserRepository(ctx context.Context) *UserRepository {
+	return &UserRepository{base{ctx: ctx}}
 }
 
-func NewUserRepository(conn *sql.DB, dialect *db.Dialect) *UserRepository {
-	return &UserRepository{DB: conn, Dialect: dialect}
-}
-
-const userColumns = `uid, email, nickname, password, permission, avatar, score,
-	verified, is_dark_mode, locale, ip, register_at, last_sign_at,
-	verification_token, remember_token`
-
+// FindByEmail 按邮箱查用户，未找到返回 (nil, nil)。
 func (r *UserRepository) FindByEmail(email string) (*model.User, error) {
-	return r.findOne(`SELECT `+userColumns+` FROM users WHERE email = ?`, email)
-}
-
-func (r *UserRepository) FindByID(uid int) (*model.User, error) {
-	return r.findOne(`SELECT `+userColumns+` FROM users WHERE uid = ?`, uid)
-}
-
-func (r *UserRepository) findOne(query string, args ...any) (*model.User, error) {
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query), args...)
+	row, err := db.Table("users").WhereEq("email", email).First[models.User](r.ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 
-	if !rows.Next() {
-		return nil, nil
-	}
-
-	return scanUser(rows)
+	return mapUser(row), nil
 }
 
-func scanUser(rows *sql.Rows) (*model.User, error) {
-	var user model.User
-	var verified, darkMode, locale, registerAt, lastSignAt, verification, rememberToken any
-	if err := rows.Scan(&user.UID, &user.Email, &user.Nickname, &user.Password,
-		&user.Permission, &user.Avatar, &user.Score, &verified, &darkMode,
-		&locale, &user.IP, &registerAt, &lastSignAt, &verification, &rememberToken); err != nil {
+// FindByID 按 uid 查用户，未找到返回 (nil, nil)。
+func (r *UserRepository) FindByID(uid int) (*model.User, error) {
+	row, err := db.Table("users").WhereEq("uid", uid).First[models.User](r.ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 
-	user.Locale = stringValue(locale)
-	user.Verified = boolValue(verified)
-	user.DarkMode = boolValue(darkMode)
-	user.RegisterAt = db.TimeString(registerAt)
-	user.LastSignAt = db.TimeString(lastSignAt)
-	user.Verification = stringValue(verification)
-	user.RememberToken = stringValue(rememberToken)
-
-	return &user, nil
+	return mapUser(row), nil
 }
 
+// CountByEmail 统计邮箱重复数（注册/改邮箱校验）。
 func (r *UserRepository) CountByEmail(email string) (int, error) {
-	return r.count(`SELECT COUNT(*) FROM users WHERE email = ?`, email)
+	return db.Table("users").WhereEq("email", email).Count(r.ctx)
 }
 
+// CountByIP 统计同一 IP 的注册数（限制 regs_per_ip）。
 func (r *UserRepository) CountByIP(ip string) (int, error) {
-	return r.count(`SELECT COUNT(*) FROM users WHERE ip = ?`, ip)
-}
-
-func (r *UserRepository) count(query string, args ...any) (int, error) {
-	var value int
-	err := r.DB.QueryRow(db.Rebind(r.Dialect, query), args...).Scan(&value)
-	return value, err
+	return db.Table("users").WhereEq("ip", ip).Count(r.ctx)
 }
 
 // Insert 新建用户（注册/测试/安装用），返回 uid。
 func (r *UserRepository) Insert(email, nickname, password, ip string, score int) (int, error) {
-	now := php.Now()
-	query := `INSERT INTO users
-		(email, nickname, score, avatar, password, ip, permission,
-		 last_sign_at, register_at, verified, verification_token, remember_token,
-		 locale, is_dark_mode)
-		VALUES (?,?,?,0,?,?,0,?,?,?, '', NULL, NULL, ?)`
+	stamp := now()
 
-	var insertedID int64
-	switch r.Dialect.Name {
-	case "pgsql":
-		query += " RETURNING uid"
-		if err := r.DB.QueryRow(db.Rebind(r.Dialect, query),
-			email, nickname, score, password, ip, now, now, false, false).
-			Scan(&insertedID); err != nil {
-			return 0, err
-		}
-	case "sqlsrv":
-		query += "; SELECT SCOPE_IDENTITY()"
-		if err := r.DB.QueryRow(db.Rebind(r.Dialect, query),
-			email, nickname, score, password, ip, now, now, false, false).
-			Scan(&insertedID); err != nil {
-			return 0, err
-		}
-	default:
-		result, err := r.DB.Exec(db.Rebind(r.Dialect, query),
-			email, nickname, score, password, ip, now, now, false, false)
-		if err != nil {
-			return 0, err
-		}
-
-		insertedID, err = result.LastInsertId()
-		if err != nil {
-			return 0, err
-		}
+	uid, err := db.Table("users").InsertGetID(r.ctx, db.Values{
+		"email":              email,
+		"nickname":           nickname,
+		"score":              score,
+		"avatar":             0,
+		"password":           password,
+		"ip":                 ip,
+		"permission":         0,
+		"last_sign_at":       stamp,
+		"register_at":        stamp,
+		"verified":           false,
+		"verification_token": "",
+		"remember_token":     nil,
+		"locale":             nil,
+		"is_dark_mode":       false,
+	})
+	if err != nil {
+		return 0, err
 	}
 
-	return int(insertedID), nil
+	return int(uid), nil
 }
 
 // DeleteWithPlayers 删除用户及其玩家（测试/删号用）。
 func (r *UserRepository) DeleteWithPlayers(uid int) error {
-	if _, err := r.DB.Exec(db.Rebind(r.Dialect,
-		`DELETE FROM players WHERE uid = ?`), uid); err != nil {
+	if _, err := db.Table("players").WhereEq("uid", uid).Delete(r.ctx); err != nil {
 		return err
 	}
 
-	_, err := r.DB.Exec(db.Rebind(r.Dialect,
-		`DELETE FROM users WHERE uid = ?`), uid)
+	_, err := db.Table("users").WhereEq("uid", uid).Delete(r.ctx)
+
 	return err
 }
 
-func boolValue(value any) bool {
-	switch typed := value.(type) {
-	case nil:
-		return false
-	case bool:
-		return typed
-	case int64:
-		return typed != 0
-	case int32:
-		return typed != 0
-	case []byte:
-		return string(typed) != "0" && !strings.EqualFold(string(typed), "false")
-	case string:
-		return typed != "0" && !strings.EqualFold(typed, "false")
-	}
-
-	return true
-}
-
-func stringValue(value any) string {
-	switch typed := value.(type) {
-	case nil:
-		return ""
-	case []byte:
-		return string(typed)
-	case string:
-		return typed
-	}
-
-	return fmt.Sprint(value)
-}
+// UpdateNickname 修改昵称。
 func (r *UserRepository) UpdateNickname(uid int, nickname string) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect, `UPDATE users SET nickname = ? WHERE uid = ?`),
-		nickname, uid)
+	_, err := db.Table("users").WhereEq("uid", uid).Update(r.ctx, db.Values{"nickname": nickname})
+
 	return err
 }
 
+// UpdatePassword 修改密码哈希。
 func (r *UserRepository) UpdatePassword(uid int, password string) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect, `UPDATE users SET password = ? WHERE uid = ?`),
-		password, uid)
+	_, err := db.Table("users").WhereEq("uid", uid).Update(r.ctx, db.Values{"password": password})
+
 	return err
 }
 
 // UpdateRememberToken 写入（轮换）remember_token；token 传空串可吊销所有
 // 已记住设备（等价 Laravel cycleRememberToken / 清除）。
 func (r *UserRepository) UpdateRememberToken(uid int, token string) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect,
-		`UPDATE users SET remember_token = ? WHERE uid = ?`), token, uid)
+	_, err := db.Table("users").WhereEq("uid", uid).Update(r.ctx, db.Values{"remember_token": optional(token)})
+
 	return err
 }
 
+// UpdateEmail 修改邮箱并重置验证状态。
 func (r *UserRepository) UpdateEmail(uid int, email string) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect,
-		`UPDATE users SET email = ?, verified = ? WHERE uid = ?`), email, false, uid)
+	_, err := db.Table("users").WhereEq("uid", uid).Update(r.ctx, db.Values{
+		"email":    email,
+		"verified": false,
+	})
+
 	return err
 }
 
+// UpdateAvatar 设置头像纹理。
 func (r *UserRepository) UpdateAvatar(uid, tid int) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect, `UPDATE users SET avatar = ? WHERE uid = ?`),
-		tid, uid)
+	_, err := db.Table("users").WhereEq("uid", uid).Update(r.ctx, db.Values{"avatar": tid})
+
 	return err
 }
 
+// UpdateDarkMode 切换夜间模式。
 func (r *UserRepository) UpdateDarkMode(uid int, dark bool) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect,
-		`UPDATE users SET is_dark_mode = ? WHERE uid = ?`), dark, uid)
+	_, err := db.Table("users").WhereEq("uid", uid).Update(r.ctx, db.Values{"is_dark_mode": dark})
+
 	return err
 }
 
+// UpdateScoreAndSign 签到：同时更新积分与上次签到时间。
 func (r *UserRepository) UpdateScoreAndSign(uid, score int, lastSignAt string) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect,
-		`UPDATE users SET score = ?, last_sign_at = ? WHERE uid = ?`),
-		score, lastSignAt, uid)
+	_, err := db.Table("users").WhereEq("uid", uid).Update(r.ctx, db.Values{
+		"score":        score,
+		"last_sign_at": parseTime(lastSignAt),
+	})
+
 	return err
 }
 
 // Delete 删除账号及其玩家/衣柜记录。
 func (r *UserRepository) Delete(uid int) error {
-	for _, query := range []string{
-		`DELETE FROM user_closet WHERE user_uid = ?`,
-		`DELETE FROM players WHERE uid = ?`,
-		`DELETE FROM users WHERE uid = ?`,
-	} {
-		if _, err := r.DB.Exec(db.Rebind(r.Dialect, query), uid); err != nil {
-			return err
-		}
+	if _, err := db.Table("user_closet").WhereEq("user_uid", uid).Delete(r.ctx); err != nil {
+		return err
+	}
+	if _, err := db.Table("players").WhereEq("uid", uid).Delete(r.ctx); err != nil {
+		return err
 	}
 
-	return nil
+	_, err := db.Table("users").WhereEq("uid", uid).Delete(r.ctx)
+
+	return err
 }
+
+// UpdateScore 覆盖积分。
 func (r *UserRepository) UpdateScore(uid, score int) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect, `UPDATE users SET score = ? WHERE uid = ?`),
-		score, uid)
+	_, err := db.Table("users").WhereEq("uid", uid).Update(r.ctx, db.Values{"score": score})
+
 	return err
 }
+
+// UpdatePermission 覆盖权限位。
 func (r *UserRepository) UpdatePermission(uid, permission int) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect,
-		`UPDATE users SET permission = ? WHERE uid = ?`), permission, uid)
+	_, err := db.Table("users").WhereEq("uid", uid).Update(r.ctx, db.Values{"permission": permission})
+
 	return err
 }
+
+// UpdateVerified 设置邮箱验证状态。
 func (r *UserRepository) UpdateVerified(uid int, verified bool) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect,
-		`UPDATE users SET verified = ? WHERE uid = ?`), verified, uid)
+	_, err := db.Table("users").WhereEq("uid", uid).Update(r.ctx, db.Values{"verified": verified})
+
 	return err
 }
 
+// AdminCount 后台用户列表的筛选总数。
 func (r *UserRepository) AdminCount(q string) (int, error) {
-	query := `SELECT COUNT(*) FROM users`
-	args := []any{}
+	query := db.Table("users")
 	if q != "" {
-		query += ` WHERE email LIKE ? OR nickname LIKE ?`
-		args = append(args, "%"+q+"%", "%"+q+"%")
+		pattern := like(q)
+		query = query.WhereGroup(func(group *db.Query) *db.Query {
+			return group.WhereLike("email", pattern, false).OrWhereLike("nickname", pattern, false)
+		})
 	}
-	var count int
-	err := r.DB.QueryRow(db.Rebind(r.Dialect, query), args...).Scan(&count)
-	return count, err
+
+	return query.Count(r.ctx)
 }
 
+// AdminPage 后台用户列表分页（按 uid 倒序）。
 func (r *UserRepository) AdminPage(q string, limit, offset int) ([]*model.User, error) {
-	query := `SELECT ` + userColumns + ` FROM users`
-	args := []any{}
+	query := db.Table("users")
 	if q != "" {
-		query += ` WHERE email LIKE ? OR nickname LIKE ?`
-		args = append(args, "%"+q+"%", "%"+q+"%")
+		pattern := like(q)
+		query = query.WhereGroup(func(group *db.Query) *db.Query {
+			return group.WhereLike("email", pattern, false).OrWhereLike("nickname", pattern, false)
+		})
 	}
-	query += ` ORDER BY uid DESC ` + paging(r.Dialect.Name, limit, offset)
 
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query), args...)
+	rows, err := query.OrderByDesc("uid").Limit(limit).Offset(offset).Get[models.User](r.ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var users []*model.User
-	for rows.Next() {
-		user, err := scanUser(rows)
-		if err != nil {
-			return nil, err
-		}
-		users = append(users, user)
+
+	users := make([]*model.User, 0, len(rows))
+	for _, row := range rows {
+		users = append(users, mapUser(row))
 	}
-	return users, rows.Err()
+
+	return users, nil
 }
+
+// IdsForAudience 按公告受众解析收件人 uid（normal/uid/email/其他=全体）。
 func (r *UserRepository) IdsForAudience(receiver string, uid int, email string) ([]int, error) {
-	var query string
-	var args []any
+	query := db.Table("users")
 	switch receiver {
 	case "normal":
-		query = `SELECT uid FROM users WHERE permission = 0 ORDER BY uid`
+		query = query.WhereEq("permission", 0)
 	case "uid":
-		query = `SELECT uid FROM users WHERE uid = ?`
-		args = []any{uid}
+		query = query.WhereEq("uid", uid)
 	case "email":
-		query = `SELECT uid FROM users WHERE email = ?`
-		args = []any{email}
-	default:
-		query = `SELECT uid FROM users ORDER BY uid`
+		query = query.WhereEq("email", email)
 	}
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query), args...)
+
+	rows, err := query.OrderBy("uid").Pluck[int](r.ctx, "uid")
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var ids []int
-	for rows.Next() {
-		var id int
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
-}
-func (r *UserRepository) CountAll() (int, error) {
-	var count int
-	err := r.DB.QueryRow(db.Rebind(r.Dialect, `SELECT COUNT(*) FROM users`)).Scan(&count)
-	return count, err
+
+	return rows, nil
 }
 
+// CountAll 站点统计：用户总数。
+func (r *UserRepository) CountAll() (int, error) {
+	return db.Table("users").Count(r.ctx)
+}
+
+// RegisterTimesSince 返回指定时间之后的注册时间（图表用）。
 func (r *UserRepository) RegisterTimesSince(since string) ([]string, error) {
-	rows, err := r.DB.Query(db.Rebind(r.Dialect,
-		`SELECT register_at FROM users WHERE register_at >= ?`), since)
+	rows, err := db.Table("users").
+		Where("register_at", ">=", parseTime(since)).
+		Pluck[time.Time](r.ctx, "register_at")
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var result []string
-	for rows.Next() {
-		var value any
-		if err := rows.Scan(&value); err != nil {
-			return nil, err
-		}
-		result = append(result, db.TimeString(value))
+
+	result := make([]string, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, timeText(row))
 	}
-	return result, rows.Err()
+
+	return result, nil
 }

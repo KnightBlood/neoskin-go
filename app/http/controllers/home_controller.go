@@ -19,7 +19,6 @@ import (
 	"neoskin/internal/auth"
 	"neoskin/internal/i18n"
 	"neoskin/internal/repo"
-	"neoskin/internal/runtime"
 	"neoskin/internal/service"
 	"neoskin/internal/view"
 )
@@ -33,14 +32,10 @@ func NewHomeController() *HomeController {
 
 // Index 处理 GET /。
 func (r *HomeController) Index(ctx httpctx.Context) *web.Response {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	locale := localeMiddleware.LocaleOf(ctx)
-	translator := i18n.New(locale, repo.NewLanguageLineRepository(conn, dialect).Overrides(locale))
-	users := repo.NewUserRepository(conn, dialect)
+	translator := i18n.New(locale, repo.NewLanguageLineRepository(ctx.Raw()).Overrides(locale))
+	users := repo.NewUserRepository(ctx.Raw())
 	user, _, _ := auth.CurrentUser(ctx.Raw(), users)
 
 	siteName := localizedOption(options, "site_name", locale, "NeoSkin")

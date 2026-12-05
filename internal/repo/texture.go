@@ -1,114 +1,93 @@
 package repo
 
 import (
-	"database/sql"
-	"strings"
+	"context"
+	"time"
 
-	"neoskin/internal/db"
+	"go.laravel.com/db"
+
 	"neoskin/internal/model"
+	models "neoskin/models"
 )
 
-type TextureRepository struct {
-	DB      *sql.DB
-	Dialect *db.Dialect
+// TextureRepository 是 textures 表的访问层。
+type TextureRepository struct{ base }
+
+// NewTextureRepository 构造请求级仓储。
+func NewTextureRepository(ctx context.Context) *TextureRepository {
+	return &TextureRepository{base{ctx: ctx}}
 }
 
-func NewTextureRepository(conn *sql.DB, dialect *db.Dialect) *TextureRepository {
-	return &TextureRepository{DB: conn, Dialect: dialect}
-}
-
-func (r *TextureRepository) columns() string {
-	return "tid, name, type, hash, size, uploader, " + r.Dialect.Quote("public") + ", upload_at, likes"
-}
-
+// FindByTid 按 tid 查纹理，未找到返回 (nil, nil)。
 func (r *TextureRepository) FindByTid(tid int) (*model.Texture, error) {
-	return r.findOne(`SELECT `+r.columns()+` FROM textures WHERE tid = ?`, tid)
+	row, err := db.Table("textures").WhereEq("tid", tid).First[models.Texture](r.ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	texture := mapTexture(row)
+
+	return &texture, nil
 }
 
+// FindByHash 按 hash 查纹理（去重/秒传）。
 func (r *TextureRepository) FindByHash(hash string) (*model.Texture, error) {
-	return r.findOne(`SELECT `+r.columns()+` FROM textures WHERE hash = ?`, hash)
+	row, err := db.Table("textures").WhereEq("hash", hash).First[models.Texture](r.ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	texture := mapTexture(row)
+
+	return &texture, nil
 }
 
+// DeleteByTid 删除纹理。
 func (r *TextureRepository) DeleteByTid(tid int) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect, `DELETE FROM textures WHERE tid = ?`), tid)
+	_, err := db.Table("textures").WhereEq("tid", tid).Delete(r.ctx)
+
 	return err
 }
 
 // Insert 新增纹理（上传/测试用），返回 tid。
 func (r *TextureRepository) Insert(name, textureType, hash string, size, uploader int,
 	isPublic bool, uploadAt string) (int, error) {
-	query := `INSERT INTO textures
-		(name, type, hash, size, uploader, ` + r.Dialect.Quote("public") + `, upload_at, likes)
-		VALUES (?, ?, ?, ?, ?, ?, ?, 1)`
-	publicValue := 0
-	if isPublic {
-		publicValue = 1
-	}
-
-	var id int64
-	switch r.Dialect.Name {
-	case "pgsql":
-		query += " RETURNING tid"
-		if err := r.DB.QueryRow(db.Rebind(r.Dialect, query), name, textureType, hash,
-			size, uploader, publicValue, uploadAt).Scan(&id); err != nil {
-			return 0, err
-		}
-	case "sqlsrv":
-		query += "; SELECT SCOPE_IDENTITY()"
-		if err := r.DB.QueryRow(db.Rebind(r.Dialect, query), name, textureType, hash,
-			size, uploader, publicValue, uploadAt).Scan(&id); err != nil {
-			return 0, err
-		}
-	default:
-		result, err := r.DB.Exec(db.Rebind(r.Dialect, query), name, textureType, hash,
-			size, uploader, publicValue, uploadAt)
-		if err != nil {
-			return 0, err
-		}
-		id, err = result.LastInsertId()
-		if err != nil {
-			return 0, err
-		}
-	}
-
-	return int(id), nil
-}
-
-func (r *TextureRepository) findOne(query string, args ...any) (*model.Texture, error) {
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query), args...)
+	tid, err := db.Table("textures").InsertGetID(r.ctx, db.Values{
+		"name":      name,
+		"type":      textureType,
+		"hash":      hash,
+		"size":      size,
+		"uploader":  uploader,
+		"public":    isPublic,
+		"upload_at": parseTime(uploadAt),
+		"likes":     1,
+	})
 	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	if !rows.Next() {
-		return nil, nil
+		return 0, err
 	}
 
-	var texture model.Texture
-	var public, uploadAt any
-	if err := rows.Scan(&texture.Tid, &texture.Name, &texture.Type, &texture.Hash,
-		&texture.Size, &texture.Uploader, &public, &uploadAt, &texture.Likes); err != nil {
-		return nil, err
-	}
-	texture.Public = boolValue(public)
-	texture.UploadAt = db.TimeString(uploadAt)
-
-	return &texture, nil
+	return int(tid), nil
 }
+
+// SumSizeByUploader 统计用户已占用的存储空间（score_per_storage）。
 func (r *TextureRepository) SumSizeByUploader(uid int) (int, error) {
-	var size int
-	err := r.DB.QueryRow(db.Rebind(r.Dialect,
-		`SELECT COALESCE(SUM(`+r.Dialect.Quote("size")+`), 0) FROM textures WHERE uploader = ?`),
-		uid).Scan(&size)
-	return size, err
+	return db.Table("textures").WhereEq("uploader", uid).Sum[int](r.ctx, "size")
 }
+
+// AddLikes 调整点赞数（delta 可为负）。
 func (r *TextureRepository) AddLikes(tid, delta int) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect,
-		`UPDATE textures SET likes = likes + ? WHERE tid = ?`), delta, tid)
+	_, err := db.Table("textures").WhereEq("tid", tid).Increment(r.ctx, "likes", delta)
+
 	return err
 }
 
+// LibraryRow 是皮肤库列表的一行（纹理 + 上传者昵称）。
 type LibraryRow struct {
 	TID      int
 	Name     string
@@ -119,17 +98,54 @@ type LibraryRow struct {
 	Nickname string
 }
 
-func (r *TextureRepository) LibraryCount(textureType, keyword string, uploader, viewerUID int, admin bool) (int, error) {
-	where, args := r.libraryWhere(textureType, keyword, uploader, viewerUID, admin)
-	var count int
-	err := r.DB.QueryRow(db.Rebind(r.Dialect, `SELECT COUNT(*) FROM textures t WHERE 1=1`+where),
-		args...).Scan(&count)
-	return count, err
+// libraryRow 是连接查询的扫描目标（nickname 可空）。
+type libraryRow struct {
+	TID      int64   `db:"tid"`
+	Name     string  `db:"name"`
+	Type     string  `db:"type"`
+	Uploader int64   `db:"uploader"`
+	Public   bool    `db:"public"`
+	Likes    int64   `db:"likes"`
+	Nickname *string `db:"nickname"`
 }
 
+// libraryQuery 构造皮肤库的筛选条件（对应 PHP Texture::scopeSearch 系列）。
+func (r *TextureRepository) libraryQuery(textureType, keyword string, uploader, viewerUID int, admin bool) *db.Query {
+	query := db.Table("textures as t")
+	switch textureType {
+	case "skin":
+		query = query.WhereIn("t.type", []string{"steve", "alex"})
+	case "":
+	default:
+		query = query.WhereEq("t.type", textureType)
+	}
+	if keyword != "" {
+		query = query.WhereLike("t.name", like(keyword), false)
+	}
+	if uploader > 0 {
+		query = query.WhereEq("t.uploader", uploader)
+	}
+	if !admin {
+		if viewerUID > 0 {
+			query = query.WhereGroup(func(group *db.Query) *db.Query {
+				return group.WhereEq("t.public", true).OrWhereEq("t.uploader", viewerUID)
+			})
+		} else {
+			query = query.WhereEq("t.public", true)
+		}
+	}
+
+	return query
+}
+
+// LibraryCount 皮肤库筛选结果总数。
+func (r *TextureRepository) LibraryCount(textureType, keyword string, uploader, viewerUID int, admin bool) (int, error) {
+	return r.libraryQuery(textureType, keyword, uploader, viewerUID, admin).Count(r.ctx)
+}
+
+// LibraryPage 皮肤库分页（默认按上传时间倒序）。
 func (r *TextureRepository) LibraryPage(textureType, keyword, sortBy string, uploader, viewerUID int,
 	admin bool, limit, offset int) ([]LibraryRow, error) {
-	where, args := r.libraryWhere(textureType, keyword, uploader, viewerUID, admin)
 	column := "upload_at"
 	switch sortBy {
 	case "likes":
@@ -139,120 +155,103 @@ func (r *TextureRepository) LibraryPage(textureType, keyword, sortBy string, upl
 	case "tid":
 		column = "tid"
 	}
-	query := `SELECT t.tid, t.name, t.type, t.uploader, t.` + r.Dialect.Quote("public") +
-		`, t.likes, u.nickname
-		FROM textures t LEFT JOIN users u ON u.uid = t.uploader
-		WHERE 1=1` + where + ` ORDER BY t.` + r.Dialect.Quote(column) + ` DESC ` +
-		paging(r.Dialect.Name, limit, offset)
 
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query), args...)
+	rows, err := r.libraryQuery(textureType, keyword, uploader, viewerUID, admin).
+		LeftJoin("users as u", "u.uid", "=", "t.uploader").
+		Select("t.tid", "t.name", "t.type", "t.uploader", "t.public", "t.likes", "u.nickname").
+		OrderByDesc("t." + column).
+		Limit(limit).
+		Offset(offset).
+		Get[libraryRow](r.ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 
-	var result []LibraryRow
-	for rows.Next() {
-		var row LibraryRow
-		var public, nickname any
-		if err := rows.Scan(&row.TID, &row.Name, &row.Type, &row.Uploader, &public,
-			&row.Likes, &nickname); err != nil {
-			return nil, err
-		}
-		row.Public = boolValue(public)
-		row.Nickname = stringValue(nickname)
-		result = append(result, row)
+	result := make([]LibraryRow, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, LibraryRow{
+			TID:      int(row.TID),
+			Name:     row.Name,
+			Type:     row.Type,
+			Uploader: int(row.Uploader),
+			Public:   row.Public,
+			Likes:    int(row.Likes),
+			Nickname: nullable(row.Nickname),
+		})
 	}
-	return result, rows.Err()
+
+	return result, nil
 }
 
-func (r *TextureRepository) libraryWhere(textureType, keyword string, uploader, viewerUID int,
-	admin bool) (string, []any) {
-	var builder strings.Builder
-	var args []any
-	if textureType == "skin" {
-		builder.WriteString(` AND t.type IN ('steve','alex')`)
-	} else if textureType != "" {
-		builder.WriteString(` AND t.type = ?`)
-		args = append(args, textureType)
-	}
-	if keyword != "" {
-		builder.WriteString(` AND t.name LIKE ?`)
-		args = append(args, "%"+keyword+"%")
-	}
-	if uploader > 0 {
-		builder.WriteString(` AND t.uploader = ?`)
-		args = append(args, uploader)
-	}
-	if !admin {
-		if viewerUID > 0 {
-			builder.WriteString(` AND (t.` + r.Dialect.Quote("public") + ` = 1 OR t.uploader = ?)`)
-			args = append(args, viewerUID)
-		} else {
-			builder.WriteString(` AND t.` + r.Dialect.Quote("public") + ` = 1`)
-		}
-	}
-	return builder.String(), args
-}
-
+// UpdateName 重命名纹理。
 func (r *TextureRepository) UpdateName(tid int, name string) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect, `UPDATE textures SET name = ? WHERE tid = ?`), name, tid)
+	_, err := db.Table("textures").WhereEq("tid", tid).Update(r.ctx, db.Values{"name": name})
+
 	return err
 }
 
+// UpdatePublic 设置公开状态。
 func (r *TextureRepository) UpdatePublic(tid int, public bool) error {
-	value := 0
-	if public {
-		value = 1
-	}
-	_, err := r.DB.Exec(db.Rebind(r.Dialect,
-		`UPDATE textures SET `+r.Dialect.Quote("public")+` = ? WHERE tid = ?`), value, tid)
+	_, err := db.Table("textures").WhereEq("tid", tid).Update(r.ctx, db.Values{"public": public})
+
 	return err
 }
 
+// UpdateType 修改纹理类型（steve/alex/cape）。
 func (r *TextureRepository) UpdateType(tid int, textureType string) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect, `UPDATE textures SET type = ? WHERE tid = ?`),
-		textureType, tid)
+	_, err := db.Table("textures").WhereEq("tid", tid).Update(r.ctx, db.Values{"type": textureType})
+
 	return err
 }
+
+// CountByHash 统计同 hash 的纹理数。
 func (r *TextureRepository) CountByHash(hash string) (int, error) {
-	var count int
-	err := r.DB.QueryRow(db.Rebind(r.Dialect,
-		`SELECT COUNT(*) FROM textures WHERE hash = ?`), hash).Scan(&count)
-	return count, err
+	return db.Table("textures").WhereEq("hash", hash).Count(r.ctx)
 }
+
+// FindPublicOrMine 按 hash 查找「公开或属于本人」的纹理。
 func (r *TextureRepository) FindPublicOrMine(hash string, uid int) (*model.Texture, error) {
-	query := `SELECT ` + r.columns() + ` FROM textures
-		WHERE hash = ? AND (` + r.Dialect.Quote("public") + ` = 1 OR uploader = ?)`
-	return r.findOne(query, hash, uid)
-}
-func (r *TextureRepository) CountAll() (int, error) {
-	var count int
-	err := r.DB.QueryRow(db.Rebind(r.Dialect, `SELECT COUNT(*) FROM textures`)).Scan(&count)
-	return count, err
-}
-
-func (r *TextureRepository) SumSize() (int, error) {
-	var size int
-	err := r.DB.QueryRow(db.Rebind(r.Dialect,
-		`SELECT COALESCE(SUM(`+r.Dialect.Quote("size")+`), 0) FROM textures`)).Scan(&size)
-	return size, err
-}
-
-func (r *TextureRepository) UploadTimesSince(since string) ([]string, error) {
-	rows, err := r.DB.Query(db.Rebind(r.Dialect,
-		`SELECT upload_at FROM textures WHERE upload_at >= ?`), since)
+	row, err := db.Table("textures").
+		WhereEq("hash", hash).
+		WhereGroup(func(group *db.Query) *db.Query {
+			return group.WhereEq("public", true).OrWhereEq("uploader", uid)
+		}).
+		First[models.Texture](r.ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var result []string
-	for rows.Next() {
-		var value any
-		if err := rows.Scan(&value); err != nil {
-			return nil, err
-		}
-		result = append(result, db.TimeString(value))
+
+	texture := mapTexture(row)
+
+	return &texture, nil
+}
+
+// CountAll 站点统计：纹理总数。
+func (r *TextureRepository) CountAll() (int, error) {
+	return db.Table("textures").Count(r.ctx)
+}
+
+// SumSize 站点统计：纹理总占用空间。
+func (r *TextureRepository) SumSize() (int, error) {
+	return db.Table("textures").Sum[int](r.ctx, "size")
+}
+
+// UploadTimesSince 返回指定时间之后的上传时间（图表用）。
+func (r *TextureRepository) UploadTimesSince(since string) ([]string, error) {
+	rows, err := db.Table("textures").
+		Where("upload_at", ">=", parseTime(since)).
+		Pluck[time.Time](r.ctx, "upload_at")
+	if err != nil {
+		return nil, err
 	}
-	return result, rows.Err()
+
+	result := make([]string, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, timeText(row))
+	}
+
+	return result, nil
 }

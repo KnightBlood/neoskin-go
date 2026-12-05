@@ -20,10 +20,10 @@ import (
 
 // Forgot 处理 GET /auth/forgot。
 func (r *AuthController) Forgot(ctx httpctx.Context) *web.Response {
-	if user, _, _, err := currentUser(ctx); err == nil && user != nil {
+	if user, err := currentUser(ctx); err == nil && user != nil {
 		return ctx.Response().Redirect(nethttp.StatusFound, "/user")
 	}
-	options := pageOptions()
+	options := pageOptions(ctx)
 	return renderAuthPage(ctx, "auth_forgot", "auth.forgot.title", map[string]any{
 		"recaptcha": options.Get("recaptcha_sitekey"),
 		"invisible": options.Bool("recaptcha_invisible", false),
@@ -33,11 +33,11 @@ func (r *AuthController) Forgot(ctx httpctx.Context) *web.Response {
 // HandleForgot 处理 POST /auth/forgot。
 func (r *AuthController) HandleForgot(ctx httpctx.Context) *web.Response {
 	email := strings.TrimSpace(ctx.Request().Input("email"))
-	_, conn, dialect, err := currentUser(ctx)
+	_, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 
 	errs := map[string][]string{}
 	if email == "" {
@@ -62,7 +62,7 @@ func (r *AuthController) HandleForgot(ctx httpctx.Context) *web.Response {
 		}
 	}
 
-	user, err := repo.NewUserRepository(conn, dialect).FindByEmail(email)
+	user, err := repo.NewUserRepository(ctx.Raw()).FindByEmail(email)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -79,7 +79,7 @@ func (r *AuthController) HandleForgot(ctx httpctx.Context) *web.Response {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	url := "http://" + ctx.Request().Host() + signed
-	siteName := service.NewOption(conn, dialect).Get("site_name")
+	siteName := service.NewOption(ctx.Raw()).Get("site_name")
 
 	body := "<p>您收到这封邮件，是因为有人在 " + siteName + " 的密码重置功能中使用了您的地址。</p>" +
 		`<p>点击此链接重置您的密码：<a href="` + url + `">` + url + `</a></p>` +
@@ -102,11 +102,11 @@ func (r *AuthController) Reset(ctx httpctx.Context) *web.Response {
 			"message": t(ctx, "auth.reset.invalid"),
 		})
 	}
-	_, conn, dialect, err := currentUser(ctx)
+	_, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	user, err := repo.NewUserRepository(conn, dialect).FindByID(ctx.Request().RouteInt("uid"))
+	user, err := repo.NewUserRepository(ctx.Raw()).FindByID(ctx.Request().RouteInt("uid"))
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -130,11 +130,11 @@ func (r *AuthController) HandleReset(ctx httpctx.Context) *web.Response {
 			"password": {message},
 		})
 	}
-	_, conn, dialect, err := currentUser(ctx)
+	_, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	users := repo.NewUserRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx.Raw())
 	user, err := users.FindByID(ctx.Request().RouteInt("uid"))
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -156,11 +156,11 @@ func (r *AuthController) HandleReset(ctx httpctx.Context) *web.Response {
 
 // Verify 处理 GET /auth/verify/{user}。
 func (r *AuthController) Verify(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, err := currentUser(ctx)
+	_, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	if !service.NewOption(conn, dialect).Bool("require_verification", false) {
+	if !service.NewOption(ctx.Raw()).Bool("require_verification", false) {
 		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.verification.disabled"),
 		})
@@ -192,11 +192,11 @@ func (r *AuthController) HandleVerify(ctx httpctx.Context) *web.Response {
 			"email": {vEmail(ctx, "email")},
 		})
 	}
-	_, conn, dialect, err := currentUser(ctx)
+	_, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	users := repo.NewUserRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx.Raw())
 	user, err := users.FindByID(ctx.Request().RouteInt("user"))
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -220,7 +220,7 @@ func (r *AuthController) HandleVerify(ctx httpctx.Context) *web.Response {
 
 // BindPage 处理 GET /auth/bind。
 func (r *AuthController) BindPage(ctx httpctx.Context) *web.Response {
-	user, _, _, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -238,7 +238,7 @@ func (r *AuthController) BindPage(ctx httpctx.Context) *web.Response {
 
 // Bind 处理 POST /auth/bind（AuthController@fillEmail）。
 func (r *AuthController) Bind(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -261,7 +261,7 @@ func (r *AuthController) Bind(ctx httpctx.Context) *web.Response {
 			"email": {vEmail(ctx, "email")},
 		})
 	}
-	users := repo.NewUserRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx.Raw())
 	if count, _ := users.CountByEmail(email); count > 0 {
 		return validationFailed(ctx, map[string][]string{
 			"email": {vUnique(ctx, "email")},
@@ -275,7 +275,7 @@ func (r *AuthController) Bind(ctx httpctx.Context) *web.Response {
 
 // SendVerification 处理 POST /user/email-verification。
 func (r *AuthController) SendVerification(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -284,7 +284,7 @@ func (r *AuthController) SendVerification(ctx httpctx.Context) *web.Response {
 			"message": "Unauthenticated.",
 		})
 	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	if !options.Bool("require_verification", false) {
 		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.verification.disabled"),

@@ -1,27 +1,18 @@
 package repo
 
 import (
-	"context"
-	"path/filepath"
 	"testing"
 
-	"neoskin/internal/db"
+	"neoskin/internal/dbtest"
 	"neoskin/internal/php"
 )
 
+// TestRepositoriesSQLite 在临时 SQLite 库上走完整链路：
+// 框架迁移建表 → 仓储写入 → 关联查询 → 布尔/时间回读。
 func TestRepositoriesSQLite(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "repo.sqlite")
-	conn, dialect, err := db.Open(db.Config{Connection: "sqlite", Database: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
+	ctx := dbtest.Open(t)
 
-	if _, err := db.NewInstaller(conn, dialect).Install(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-
-	users := NewUserRepository(conn, dialect)
+	users := NewUserRepository(ctx)
 	password, err := php.HashPassword("secret123", 4)
 	if err != nil {
 		t.Fatal(err)
@@ -38,14 +29,17 @@ func TestRepositoriesSQLite(t *testing.T) {
 	if user.UID != uid || !php.VerifyPassword(user.Password, "secret123") {
 		t.Fatalf("unexpected user: %+v", user)
 	}
+	if user.RegisterAt == "" || user.LastSignAt == "" {
+		t.Fatalf("时间列未回读: %+v", user)
+	}
 
-	players := NewPlayerRepository(conn, dialect)
+	players := NewPlayerRepository(ctx)
 	pid, err := players.Insert(uid, "Steve")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	textures := NewTextureRepository(conn, dialect)
+	textures := NewTextureRepository(ctx)
 	hash := php.Sha256Hex([]byte("texture"))
 	tid, err := textures.Insert("Steve skin", "steve", hash, 1, uid, true, php.Now())
 	if err != nil {
@@ -69,5 +63,21 @@ func TestRepositoriesSQLite(t *testing.T) {
 	}
 	if texture.Hash != hash || !texture.Public || texture.TextureModel() != "default" {
 		t.Fatalf("unexpected texture: %+v", texture)
+	}
+
+	// 衣柜：无主键表走查询构造器。
+	closet := NewClosetRepository(ctx)
+	if err := closet.Add(uid, tid, "Steve skin"); err != nil {
+		t.Fatal(err)
+	}
+	if exists, err := closet.InCloset(uid, tid); err != nil || !exists {
+		t.Fatalf("in closet: %v %v", exists, err)
+	}
+	items, err := closet.AllForUser(uid)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("closet items: %v %v", items, err)
+	}
+	if items[0].Texture.Public != true || items[0].ItemName != "Steve skin" {
+		t.Fatalf("unexpected closet item: %+v", items[0])
 	}
 }

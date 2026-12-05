@@ -1,13 +1,19 @@
 package browser
 
 import (
+	"context"
+
+	laraveldb "go.laravel.com/db"
+	"go.laravel.com/db/mysql"
+	"go.laravel.com/db/postgres"
+	"go.laravel.com/db/sqlite"
+
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"neoskin/internal/db"
 	"neoskin/internal/model"
 	"neoskin/internal/php"
 	"neoskin/internal/repo"
@@ -66,13 +72,14 @@ func hasFrontendAssets(dir string) bool {
 
 func seedBrowserUser(t *testing.T, dbPath, storage string) {
 	t.Helper()
-	conn, dialect, err := db.Open(db.Config{Connection: "sqlite", Database: dbPath})
+	conn, err := laraveldb.Open(laraveldb.Config{URL: "sqlite:" + dbPath, BasePath: "."}, sqlite.Driver, mysql.Driver, postgres.Driver)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
+	ctx := conn.Context(context.Background())
 
-	users := repo.NewUserRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx)
 	password, err := php.HashPassword("secret123", 4)
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +96,7 @@ func seedBrowserUser(t *testing.T, dbPath, storage string) {
 	}
 
 	// 全局 RedirectToSetup 现在要求 install.lock；否则 `/` 会 302 到 /setup。
-	if err := service.NewOption(conn, dialect).Set("version", update.AppVersion()); err != nil {
+	if err := service.NewOption(ctx).Set("version", update.AppVersion()); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(storage, 0o755); err != nil {

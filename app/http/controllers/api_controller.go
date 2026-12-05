@@ -20,11 +20,11 @@ func NewApiController() *ApiController {
 
 // Root 处理 ANY /api。
 func (r *ApiController) Root(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, err := currentUser(ctx)
+	_, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	locale := facades.Config().GetString("app.locale", "zh_CN")
 	index := options.Int("copyright_prefer_"+locale,
 		options.Int("copyright_prefer", 0))

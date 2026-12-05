@@ -57,13 +57,13 @@ func buildAdminMenu(translator *i18n.Translator, current string) []view.MenuItem
 // adminPage 构建管理端页面（admin.base）数据。
 func adminPageData(ctx httpctx.Context, titleKey string,
 	extra map[string]any) (*view.UserData, *i18n.Translator, *web.Response) {
-	admin, conn, dialect, resp := requireAdminPage(ctx)
+	admin, resp := requireAdminPage(ctx)
 	if resp != nil {
 		return nil, nil, resp
 	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	locale := localeMiddleware.LocaleOf(ctx)
-	translator := i18n.New(locale, repo.NewLanguageLineRepository(conn, dialect).Overrides(locale))
+	translator := i18n.New(locale, repo.NewLanguageLineRepository(ctx.Raw()).Overrides(locale))
 	siteName := localizedOption(options, "site_name", locale, "NeoSkin")
 	navbarColor := options.Get("navbar_color")
 	if navbarColor == "" {
@@ -118,13 +118,13 @@ func renderAdminPage(ctx httpctx.Context, name string, data *view.UserData,
 
 // IndexPage 处理 GET /admin：仪表盘。
 func (r *AdminController) IndexPage(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdminPage(ctx)
+	_, resp := requireAdminPage(ctx)
 	if resp != nil {
 		return resp
 	}
-	users := repo.NewUserRepository(conn, dialect)
-	players := repo.NewPlayerRepository(conn, dialect)
-	textures := repo.NewTextureRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx.Raw())
+	players := repo.NewPlayerRepository(ctx.Raw())
+	textures := repo.NewTextureRepository(ctx.Raw())
 	userCount, _ := users.CountAll()
 	playerCount, _ := players.CountAll()
 	textureCount, _ := textures.CountAll()
@@ -147,7 +147,7 @@ func (r *AdminController) IndexPage(ctx httpctx.Context) *web.Response {
 
 // UsersPage 处理 GET /admin/users。
 func (r *AdminController) UsersPage(ctx httpctx.Context) *web.Response {
-	admin, _, _, resp := requireAdminPage(ctx)
+	admin, resp := requireAdminPage(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -208,13 +208,13 @@ func (r *AdminController) I18nPage(ctx httpctx.Context) *web.Response {
 
 // Index 处理 GET /admin（当前返回统计 JSON；模板后替换）。
 func (r *AdminController) Index(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
-	users := repo.NewUserRepository(conn, dialect)
-	players := repo.NewPlayerRepository(conn, dialect)
-	textures := repo.NewTextureRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx.Raw())
+	players := repo.NewPlayerRepository(ctx.Raw())
+	textures := repo.NewTextureRepository(ctx.Raw())
 	userCount, _ := users.CountAll()
 	playerCount, _ := players.CountAll()
 	textureCount, _ := textures.CountAll()
@@ -230,13 +230,13 @@ func (r *AdminController) Index(ctx httpctx.Context) *web.Response {
 
 // Dashboard 处理 GET /api/admin/dashboard（共享前端 P4）：统计数字。
 func (r *AdminController) Dashboard(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
-	users := repo.NewUserRepository(conn, dialect)
-	players := repo.NewPlayerRepository(conn, dialect)
-	textures := repo.NewTextureRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx.Raw())
+	players := repo.NewPlayerRepository(ctx.Raw())
+	textures := repo.NewTextureRepository(ctx.Raw())
 	userCount, _ := users.CountAll()
 	playerCount, _ := players.CountAll()
 	textureCount, _ := textures.CountAll()
@@ -253,7 +253,7 @@ func (r *AdminController) Dashboard(ctx httpctx.Context) *web.Response {
 
 // Chart 处理 GET /admin/chart：最近 31 天的注册/上传曲线。
 func (r *AdminController) Chart(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -262,8 +262,8 @@ func (r *AdminController) Chart(ctx httpctx.Context) *web.Response {
 	today = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, location)
 	start := today.AddDate(0, 0, -30)
 
-	users := repo.NewUserRepository(conn, dialect)
-	textures := repo.NewTextureRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx.Raw())
+	textures := repo.NewTextureRepository(ctx.Raw())
 	registrations, _ := users.RegisterTimesSince(start.Format("2006-01-02 15:04:05"))
 	uploads, _ := textures.UploadTimesSince(start.Format("2006-01-02 15:04:05"))
 	registrationCounts := countByDay(registrations)
@@ -289,7 +289,7 @@ func (r *AdminController) Chart(ctx httpctx.Context) *web.Response {
 
 // Status 处理 GET /admin/status。
 func (r *AdminController) Status(ctx httpctx.Context) *web.Response {
-	_, _, _, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}

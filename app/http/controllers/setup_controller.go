@@ -2,9 +2,10 @@ package controllers
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
+	"net"
 	nethttp "net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,11 +14,16 @@ import (
 
 	httpctx "neoskin/app/http/httpctx"
 
+	laraveldb "go.laravel.com/db"
+	"go.laravel.com/db/mysql"
+	"go.laravel.com/db/postgres"
+	"go.laravel.com/db/sqlite"
 	"go.laravel.com/web"
 
 	"neoskin/app/facades"
 	localeMiddleware "neoskin/app/http/middleware"
-	"neoskin/internal/db"
+	"neoskin/database/migrations"
+	"neoskin/db/sqlsrv"
 	"neoskin/internal/i18n"
 	"neoskin/internal/model"
 	"neoskin/internal/oauth"
@@ -26,6 +32,14 @@ import (
 	"neoskin/internal/runtime"
 	"neoskin/internal/service"
 	"neoskin/internal/view"
+)
+
+// 安装向导试连数据库时使用的框架驱动。
+var (
+	sqliteDriver   = sqlite.Driver
+	mysqlDriver    = mysql.Driver
+	postgresDriver = postgres.Driver
+	sqlsrvDriver   = sqlsrv.Driver
 )
 
 // SetupController 对应源 SetupController（安装向导）。
@@ -66,7 +80,7 @@ func (r *SetupController) Database(ctx httpctx.Context) *web.Response {
 
 	if ctx.Request().Method() == nethttp.MethodGet {
 		values := envFileValues(".env")
-		if _, _, err := openSetupConnection(values); err == nil {
+		if _, err := openSetupConnection(values); err == nil {
 			return ctx.Response().Redirect(nethttp.StatusFound, "/setup/info")
 		}
 		return renderSetupPage(ctx, "setup_database", "setup.wizard.database.title", values)
@@ -82,7 +96,7 @@ func (r *SetupController) Database(ctx httpctx.Context) *web.Response {
 		"DB_PASSWORD":   input("password"),
 		"DB_PREFIX":     input("prefix"),
 	}
-	conn, _, err := openSetupConnection(values)
+	conn, err := openSetupConnection(values)
 	if err != nil {
 		return ctx.Response().Json(nethttp.StatusInternalServerError, httpctx.Json{
 			"message": err.Error(),
@@ -139,26 +153,27 @@ func (r *SetupController) Finish(ctx httpctx.Context) *web.Response {
 		return validationFailed(ctx, errs)
 	}
 
-	conn, dialect, err := openSetupConnection(envFileValues(".env"))
+	conn, err := openSetupConnection(envFileValues(".env"))
 	if err != nil {
 		return ctx.Response().Json(nethttp.StatusInternalServerError, httpctx.Json{
 			"message": err.Error(),
 		})
 	}
 	defer conn.Close()
+	setupCtx := conn.Context(context.Background())
 
 	if _, err := oauth.RuntimeKeys(); err != nil {
 		return ctx.Response().Json(nethttp.StatusInternalServerError, httpctx.Json{
 			"message": err.Error(),
 		})
 	}
-	if _, err := db.NewInstaller(conn, dialect).Install(context.Background()); err != nil {
+	if _, err := (laraveldb.Migrator{DB: conn, Migrations: migrations.All}).Migrate(setupCtx); err != nil {
 		return ctx.Response().Json(nethttp.StatusInternalServerError, httpctx.Json{
 			"message": err.Error(),
 		})
 	}
 
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(setupCtx)
 	_ = options.Set("site_name", siteName)
 	_ = options.Set("site_url", "http://"+ctx.Request().Host())
 	_ = options.Set("version", facades.Config().GetString("app.version", "6.0.11_patch"))
@@ -170,7 +185,7 @@ func (r *SetupController) Finish(ctx httpctx.Context) *web.Response {
 		})
 	}
 	initialScore := options.Int("user_initial_score", 1000)
-	users := repo.NewUserRepository(conn, dialect)
+	users := repo.NewUserRepository(setupCtx)
 	uid, err := users.Insert(email, nickname, hashed, ctx.Request().Ip(), initialScore)
 	if err != nil {
 		return ctx.Response().Json(nethttp.StatusInternalServerError, httpctx.Json{
@@ -178,9 +193,11 @@ func (r *SetupController) Finish(ctx httpctx.Context) *web.Response {
 		})
 	}
 	yesterday := time.Now().Add(-24 * time.Hour)
-	_, err = conn.Exec(db.Rebind(dialect,
-		`UPDATE users SET permission = ?, verified = ?, last_sign_at = ? WHERE uid = ?`),
-		model.PermissionSuper, true, php.Format(yesterday), uid)
+	_, err = laraveldb.Table("users").WhereEq("uid", uid).Update(setupCtx, laraveldb.Values{
+		"permission":   model.PermissionSuper,
+		"verified":     true,
+		"last_sign_at": yesterday.UTC().Truncate(time.Second),
+	})
 	if err != nil {
 		return ctx.Response().Json(nethttp.StatusInternalServerError, httpctx.Json{
 			"message": err.Error(),
@@ -201,29 +218,77 @@ func (r *SetupController) Finish(ctx httpctx.Context) *web.Response {
 	return renderSetupPage(ctx, "setup_finish", "setup.wizard.finish.title", nil)
 }
 
-func openSetupConnection(values map[string]string) (*sql.DB, *db.Dialect, error) {
-	cfg := db.Config{
-		Connection: values["DB_CONNECTION"],
-		Host:       values["DB_HOST"],
-		Port:       values["DB_PORT"],
-		Database:   values["DB_DATABASE"],
-		Username:   values["DB_USERNAME"],
-		Password:   values["DB_PASSWORD"],
-	}
-	if cfg.Connection == "" {
-		cfg.Connection = "mysql"
-	}
-	conn, dialect, err := db.Open(cfg)
+// openSetupConnection 用安装向导填写的参数试连数据库。
+//
+// 安装阶段 .env 还没写好，应用启动时建立的连接可能不可用，因此这里直接用
+// 框架的 db.Open 打开一个独立连接（与启动后使用的是同一套驱动与方言）。
+func openSetupConnection(values map[string]string) (*laraveldb.DB, error) {
+	conn, err := laraveldb.Open(laraveldb.Config{
+		URL:      setupDatabaseURL(values),
+		BasePath: ".",
+	}, sqliteDriver, mysqlDriver, postgresDriver, sqlsrvDriver)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := conn.PingContext(ctx); err != nil {
+	if _, err := laraveldb.SelectOne[int](conn.Context(ctx), "select 1"); err != nil {
 		_ = conn.Close()
-		return nil, nil, err
+		return nil, err
 	}
-	return conn, dialect, nil
+
+	return conn, nil
+}
+
+// setupDatabaseURL 把安装表单的 DB_* 字段拼成框架使用的 DATABASE_URL。
+func setupDatabaseURL(values map[string]string) string {
+	value := func(key, fallback string) string {
+		if trimmed := strings.TrimSpace(values[key]); trimmed != "" {
+			return trimmed
+		}
+
+		return fallback
+	}
+
+	connection := strings.ToLower(value("DB_CONNECTION", "mysql"))
+	host := value("DB_HOST", "127.0.0.1")
+	port := strings.TrimSpace(values["DB_PORT"])
+	database := value("DB_DATABASE", "blessing_skin")
+	username := strings.TrimSpace(values["DB_USERNAME"])
+	password := values["DB_PASSWORD"]
+
+	switch connection {
+	case "sqlite", "sqlite3":
+		return "sqlite:" + database
+	case "pgsql", "postgres", "postgresql":
+		return setupURL("postgres", username, password, host, port, "5432", database)
+	case "mariadb":
+		return setupURL("mariadb", username, password, host, port, "3306", database)
+	case "sqlsrv", "sqlserver", "mssql":
+		return setupURL("sqlsrv", username, password, host, port, "1433", database)
+	}
+
+	return setupURL("mysql", username, password, host, port, "3306", database)
+}
+
+func setupURL(scheme, username, password, host, port, defaultPort, database string) string {
+	if port == "" {
+		port = defaultPort
+	}
+
+	u := &url.URL{
+		Scheme: scheme,
+		Host:   net.JoinHostPort(host, port),
+	}
+	if database != "" {
+		u.Path = "/" + database
+	}
+	if username != "" {
+		u.User = url.UserPassword(username, password)
+	}
+
+	return u.String()
 }
 
 var envLinePattern = regexp.MustCompile(`^([A-Z0-9_]+)=`)

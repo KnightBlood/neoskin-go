@@ -1,13 +1,15 @@
 package repo
 
 import (
-	"database/sql"
+	"context"
 	"encoding/json"
 
-	"neoskin/internal/db"
-	"neoskin/internal/php"
+	"go.laravel.com/db"
+
+	models "neoskin/models"
 )
 
+// LanguageLine 是 language_lines 表的一行（text 列存 JSON 翻译）。
 type LanguageLine struct {
 	ID        int
 	Group     string
@@ -17,127 +19,131 @@ type LanguageLine struct {
 	UpdatedAt string
 }
 
-type LanguageLineRepository struct {
-	DB      *sql.DB
-	Dialect *db.Dialect
+// LanguageLineRepository 是 language_lines 表的访问层（后台翻译覆盖）。
+type LanguageLineRepository struct{ base }
+
+// NewLanguageLineRepository 构造请求级仓储。
+func NewLanguageLineRepository(ctx context.Context) *LanguageLineRepository {
+	return &LanguageLineRepository{base{ctx: ctx}}
 }
 
-func NewLanguageLineRepository(conn *sql.DB, dialect *db.Dialect) *LanguageLineRepository {
-	return &LanguageLineRepository{DB: conn, Dialect: dialect}
-}
-
+// Count 翻译条目总数。
 func (r *LanguageLineRepository) Count() (int, error) {
-	var count int
-	err := r.DB.QueryRow(db.Rebind(r.Dialect, `SELECT COUNT(*) FROM language_lines`)).Scan(&count)
-	return count, err
+	return db.Table("language_lines").Count(r.ctx)
 }
 
+// Page 翻译条目分页（按 id 倒序）。
 func (r *LanguageLineRepository) Page(limit, offset int) ([]LanguageLine, error) {
-	query := `SELECT id, ` + r.Dialect.Quote("group") + `, ` + r.Dialect.Quote("key") +
-		`, text, created_at, updated_at FROM language_lines ORDER BY id DESC ` +
-		paging(r.Dialect.Name, limit, offset)
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query))
+	rows, err := db.Table("language_lines").
+		OrderByDesc("id").
+		Limit(limit).
+		Offset(offset).
+		Get[models.LanguageLine](r.ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 
-	var result []LanguageLine
-	for rows.Next() {
-		var line LanguageLine
-		var createdAt, updatedAt any
-		if err := rows.Scan(&line.ID, &line.Group, &line.Key, &line.Text,
-			&createdAt, &updatedAt); err != nil {
-			return nil, err
-		}
-		line.CreatedAt = db.TimeString(createdAt)
-		line.UpdatedAt = db.TimeString(updatedAt)
-		result = append(result, line)
+	result := make([]LanguageLine, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, mapLanguageLine(row))
 	}
-	return result, rows.Err()
+
+	return result, nil
 }
 
+// Create 新建一条翻译覆盖。
 func (r *LanguageLineRepository) Create(group, key, locale, text string) error {
-	now := php.Now()
-	translations := map[string]string{locale: text}
-	encoded, _ := json.Marshal(translations)
-	query := `INSERT INTO language_lines (` + r.Dialect.Quote("group") + `, ` +
-		r.Dialect.Quote("key") + `, text, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`
-	_, err := r.DB.Exec(db.Rebind(r.Dialect, query), group, key, string(encoded), now, now)
-	return err
+	encoded, _ := json.Marshal(map[string]string{locale: text})
+	stamp := now()
+
+	return db.Table("language_lines").Insert(r.ctx, db.Values{
+		"group":      group,
+		"key":        key,
+		"text":       string(encoded),
+		"created_at": stamp,
+		"updated_at": stamp,
+	})
 }
 
+// Find 按 id 查翻译覆盖。
 func (r *LanguageLineRepository) Find(id int) (*LanguageLine, error) {
-	query := `SELECT id, ` + r.Dialect.Quote("group") + `, ` + r.Dialect.Quote("key") +
-		`, text, created_at, updated_at FROM language_lines WHERE id = ?`
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query), id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	if !rows.Next() {
+	row, err := db.Table("language_lines").WhereEq("id", id).First[models.LanguageLine](r.ctx)
+	if db.IsNotFound(err) {
 		return nil, nil
 	}
-	var line LanguageLine
-	var createdAt, updatedAt any
-	if err := rows.Scan(&line.ID, &line.Group, &line.Key, &line.Text,
-		&createdAt, &updatedAt); err != nil {
+	if err != nil {
 		return nil, err
 	}
-	line.CreatedAt = db.TimeString(createdAt)
-	line.UpdatedAt = db.TimeString(updatedAt)
+
+	line := mapLanguageLine(row)
+
 	return &line, nil
 }
 
+// UpdateText 合并写入某 locale 的翻译。
 func (r *LanguageLineRepository) UpdateText(id int, locale, text string) error {
 	line, err := r.Find(id)
 	if err != nil || line == nil {
 		return err
 	}
+
 	translations := map[string]string{}
 	if line.Text != "" {
 		_ = json.Unmarshal([]byte(line.Text), &translations)
 	}
 	translations[locale] = text
 	encoded, _ := json.Marshal(translations)
-	_, err = r.DB.Exec(db.Rebind(r.Dialect,
-		`UPDATE language_lines SET text = ?, updated_at = ? WHERE id = ?`),
-		string(encoded), php.Now(), id)
+
+	_, err = db.Table("language_lines").WhereEq("id", id).Update(r.ctx, db.Values{
+		"text":       string(encoded),
+		"updated_at": now(),
+	})
+
 	return err
 }
 
+// Delete 删除翻译覆盖。
 func (r *LanguageLineRepository) Delete(id int) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect, `DELETE FROM language_lines WHERE id = ?`), id)
+	_, err := db.Table("language_lines").WhereEq("id", id).Delete(r.ctx)
+
 	return err
 }
 
 // Overrides 返回某 locale 的全部数据库覆盖（key 为 "group.key"）。
 func (r *LanguageLineRepository) Overrides(locale string) map[string]string {
 	result := map[string]string{}
-	query := `SELECT ` + r.Dialect.Quote("group") + `, ` + r.Dialect.Quote("key") +
-		` , text FROM language_lines`
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query))
+
+	rows, err := db.Table("language_lines").
+		Select("group", "key", "text").
+		Get[models.LanguageLine](r.ctx)
 	if err != nil {
 		return result
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var group, key string
-		var text any
-		if err := rows.Scan(&group, &key, &text); err != nil {
-			continue
-		}
-		raw := stringValue(text)
-		if raw == "" {
+
+	for _, row := range rows {
+		if row.Text == "" {
 			continue
 		}
 		translations := map[string]string{}
-		if json.Unmarshal([]byte(raw), &translations) != nil {
+		if json.Unmarshal([]byte(row.Text), &translations) != nil {
 			continue
 		}
 		if value := translations[locale]; value != "" {
-			result[group+"."+key] = value
+			result[row.Group+"."+row.Key] = value
 		}
 	}
+
 	return result
+}
+
+// mapLanguageLine 把框架模型转换为行结构。
+func mapLanguageLine(row models.LanguageLine) LanguageLine {
+	return LanguageLine{
+		ID:        int(row.ID),
+		Group:     row.Group,
+		Key:       row.Key,
+		Text:      row.Text,
+		CreatedAt: timeTextPtr(row.CreatedAt),
+		UpdatedAt: timeTextPtr(row.UpdatedAt),
+	}
 }

@@ -9,11 +9,11 @@
 //   - 运维在 .env 里写 sqlsrv://… 时，启动阶段得到的是「MSSQL 暂不支持」这句
 //     明确的中文错误，而不是「no driver registered for scheme sqlsrv」这种
 //     看起来像配置写错的提示；
-//   - 上游补齐 db.SQLServer 方言后，只需把 Open 换成真实实现（连接串解析可
-//     直接复用 internal/db 里已验证的 go-mssqldb 逻辑），调用方零改动。
+//   - 上游补齐 db.SQLServer 方言后，只需把 Open 换成真实实现（引入
+//     go-mssqldb 解析连接串即可），业务代码与仓储层零改动。
 //
-// 与此同时 NeoSkin 的业务数据层（internal/db + internal/repo）自带完整的
-// sqlsrv 方言支持，可在框架能力就绪后平滑接回。
+// 业务数据层全部走框架的查询构造器与模型，方言能力完全取决于 laravel-go；
+// 因此 SQL Server 的支持要等上游补齐方言后随框架一起启用。
 package sqlsrv
 
 import (

@@ -8,7 +8,6 @@ import (
 	localeMiddleware "neoskin/app/http/middleware"
 	"neoskin/internal/i18n"
 	"neoskin/internal/repo"
-	"neoskin/internal/runtime"
 )
 
 type translatorCtxKey struct{}
@@ -21,10 +20,7 @@ func translatorFor(ctx httpctx.Context) *i18n.Translator {
 		}
 	}
 	locale := localeMiddleware.LocaleOf(ctx)
-	var overrides map[string]string
-	if conn, dialect, err := runtime.Connection(); err == nil {
-		overrides = repo.NewLanguageLineRepository(conn, dialect).Overrides(locale)
-	}
+	overrides := repo.NewLanguageLineRepository(ctx.Raw()).Overrides(locale)
 	translator := i18n.New(locale, overrides)
 	ctx.WithValue(translatorCtxKey{}, translator)
 	return translator

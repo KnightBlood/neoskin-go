@@ -29,7 +29,7 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 16 张业务表 + `migrations`（共 17） | ✅ `internal/db` 安装器 |
+| 16 张业务表 + `migrations`（共 17） | ✅ 框架 migrations + schema builder |
 | 表名/字段/主键（`uid`/`pid`/`tid`） | ✅ 对齐 PHP migrations |
 | bcrypt `$2y$` 密码 | ✅ 可验证 |
 | 纹理 SHA-256 hash | ✅ |

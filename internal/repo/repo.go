@@ -1,0 +1,146 @@
+package repo
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"neoskin/internal/model"
+	"neoskin/internal/php"
+	models "neoskin/models"
+)
+
+// base 是所有仓储的公共部分：请求（或命令）上下文。
+//
+// 仓储是「请求级」对象：每个 handler / 命令在处理开始时构造一次，随后方法
+// 统一在同一个 ctx 上执行。这样框架的 db 包能从 ctx 里取到应用连接、事务和
+// 读副本，仓储方法本身不必再透传 ctx。
+type base struct {
+	ctx context.Context
+}
+
+// Context 返回构造仓储时传入的上下文，供需要转交给其他仓储的代码使用
+// （例如 auth 用同一个请求上下文构造 OAuthRepository）。
+func (b base) Context() context.Context { return b.ctx }
+
+// timeText 把框架读出的时间格式化成 PHP 的 `Y-m-d H:i:s`。
+//
+// 框架把时间列统一按 UTC 读写：数据库里存的字面值就是 PHP 写入的本地时间
+// （Asia/Shanghai 的墙上时间）。因此这里按 UTC 取「同一个字面值」，不能再
+// 换算时区，否则与 PHP 数据相差 8 小时。
+func timeText(value time.Time) string {
+	if value.IsZero() {
+		return ""
+	}
+
+	return value.UTC().Format("2006-01-02 15:04:05")
+}
+
+// timeTextPtr 处理可空时间列。
+func timeTextPtr(value *time.Time) string {
+	if value == nil {
+		return ""
+	}
+
+	return timeText(*value)
+}
+
+// parseTime 把 PHP 风格的时间串（`Y-m-d H:i:s`）解析为 time.Time。
+//
+// 与 timeText 对称：按 UTC 解析，让框架写库时保留字面值。
+func parseTime(value string) time.Time {
+	parsed, err := time.ParseInLocation("2006-01-02 15:04:05", value, time.UTC)
+	if err != nil {
+		return time.Time{}
+	}
+
+	return parsed
+}
+
+// now 返回与 PHP date('Y-m-d H:i:s') 相同的墙上时间，供写入时间列使用。
+func now() time.Time {
+	return parseTime(php.Now())
+}
+
+// parseTimePtr 空串表示 NULL。
+func parseTimePtr(value string) *time.Time {
+	if value == "" {
+		return nil
+	}
+	parsed := parseTime(value)
+
+	return &parsed
+}
+
+// nullable 把可空字符串列读成普通字符串（NULL → ""）。
+func nullable(value *string) string {
+	if value == nil {
+		return ""
+	}
+
+	return *value
+}
+
+// optional 把普通字符串写成可空列（"" → NULL）。
+func optional(value string) *string {
+	if value == "" {
+		return nil
+	}
+
+	return &value
+}
+
+// mapUser 把框架模型转换为领域模型（PHP 兼容的字符串时间）。
+func mapUser(row models.User) *model.User {
+	return &model.User{
+		UID:           int(row.ID),
+		Email:         row.Email,
+		Nickname:      row.Nickname,
+		Password:      row.Password,
+		Permission:    int(row.Permission),
+		Avatar:        int(row.Avatar),
+		Score:         int(row.Score),
+		Verified:      row.Verified,
+		DarkMode:      row.IsDarkMode,
+		Locale:        nullable(row.Locale),
+		IP:            row.IP,
+		RegisterAt:    timeText(row.RegisterAt),
+		LastSignAt:    timeText(row.LastSignAt),
+		Verification:  row.VerificationToken,
+		RememberToken: nullable(row.RememberToken),
+	}
+}
+
+// mapPlayer 把框架模型转换为领域模型。
+func mapPlayer(row models.Player) model.Player {
+	return model.Player{
+		PID:          int(row.ID),
+		UID:          int(row.UID),
+		Name:         row.Name,
+		TidSkin:      int(row.TidSkin),
+		TidCape:      int(row.TidCape),
+		LastModified: timeText(row.LastModified),
+	}
+}
+
+// mapTexture 把框架模型转换为领域模型。
+func mapTexture(row models.Texture) model.Texture {
+	return model.Texture{
+		Tid:      int(row.ID),
+		Name:     row.Name,
+		Type:     row.Type,
+		Hash:     row.Hash,
+		Size:     int(row.Size),
+		Uploader: int(row.Uploader),
+		Public:   row.Public,
+		UploadAt: timeText(row.UploadAt),
+		Likes:    int(row.Likes),
+	}
+}
+
+// like 生成 LIKE 的包含匹配模式，转义 % 与 _ 以匹配 PHP 的字符串搜索语义。
+func like(keyword string) string {
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+	return "%" + replacer.Replace(keyword) + "%"
+}

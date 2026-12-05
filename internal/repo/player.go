@@ -1,70 +1,82 @@
 package repo
 
 import (
-	"database/sql"
+	"context"
+	"time"
 
-	"neoskin/internal/db"
+	"go.laravel.com/db"
+
 	"neoskin/internal/model"
-	"neoskin/internal/php"
+	models "neoskin/models"
 )
 
-type PlayerRepository struct {
-	DB      *sql.DB
-	Dialect *db.Dialect
+// PlayerRepository 是 players 表的访问层。
+type PlayerRepository struct{ base }
+
+// NewPlayerRepository 构造请求级仓储。
+func NewPlayerRepository(ctx context.Context) *PlayerRepository {
+	return &PlayerRepository{base{ctx: ctx}}
 }
 
-func NewPlayerRepository(conn *sql.DB, dialect *db.Dialect) *PlayerRepository {
-	return &PlayerRepository{DB: conn, Dialect: dialect}
+// detailRow 是「玩家 + 用户权限」的连接查询结果。
+type detailRow struct {
+	PID          int64     `db:"pid"`
+	UID          int64     `db:"uid"`
+	Name         string    `db:"name"`
+	TidSkin      int64     `db:"tid_skin"`
+	TidCape      int64     `db:"tid_cape"`
+	LastModified time.Time `db:"last_modified"`
+	Permission   int64     `db:"permission"`
+}
+
+func (r detailRow) detail() *model.PlayerDetail {
+	return &model.PlayerDetail{
+		Player: model.Player{
+			PID:          int(r.PID),
+			UID:          int(r.UID),
+			Name:         r.Name,
+			TidSkin:      int(r.TidSkin),
+			TidCape:      int(r.TidCape),
+			LastModified: timeText(r.LastModified),
+		},
+		Permission: int(r.Permission),
+	}
+}
+
+// detailQuery 构造 players JOIN users 的查询（对应 PHP 的
+// `Player::where(...)->first()` 加 `$player->user->permission`）。
+func (r *PlayerRepository) detailQuery() *db.Query {
+	return db.Table("players as p").
+		Join("users as u", "u.uid", "=", "p.uid").
+		Select("p.pid", "p.uid", "p.name", "p.tid_skin", "p.tid_cape", "p.last_modified", "u.permission")
 }
 
 // FindDetailByName 返回玩家 + 所属用户权限（对应 Player::where('name')->firstOrFail）。
 func (r *PlayerRepository) FindDetailByName(name string) (*model.PlayerDetail, error) {
-	query := `SELECT p.pid, p.uid, p.name, p.tid_skin, p.tid_cape, p.last_modified, u.permission
-		FROM players p JOIN users u ON u.uid = p.uid
-		WHERE p.name = ?`
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query), name)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	if !rows.Next() {
+	row, err := r.detailQuery().WhereEq("p.name", name).First[detailRow](r.ctx)
+	if db.IsNotFound(err) {
 		return nil, nil
 	}
-
-	var detail model.PlayerDetail
-	var lastModified any
-	if err := rows.Scan(&detail.PID, &detail.UID, &detail.Name, &detail.TidSkin,
-		&detail.TidCape, &lastModified, &detail.Permission); err != nil {
-		return nil, err
-	}
-	detail.LastModified = db.TimeString(lastModified)
-
-	return &detail, nil
-}
-
-func (r *PlayerRepository) ListByUID(uid int) ([]model.Player, error) {
-	query := `SELECT pid, uid, name, tid_skin, tid_cape, last_modified
-		FROM players WHERE uid = ? ORDER BY pid`
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query), uid)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 
-	var players []model.Player
-	for rows.Next() {
-		var player model.Player
-		var lastModified any
-		if err := rows.Scan(&player.PID, &player.UID, &player.Name, &player.TidSkin,
-			&player.TidCape, &lastModified); err != nil {
-			return nil, err
-		}
-		player.LastModified = db.TimeString(lastModified)
-		players = append(players, player)
+	return row.detail(), nil
+}
+
+// ListByUID 返回用户的全部角色（按 pid 升序）。
+func (r *PlayerRepository) ListByUID(uid int) ([]model.Player, error) {
+	rows, err := db.Table("players").WhereEq("uid", uid).OrderBy("pid").Get[models.Player](r.ctx)
+	if err != nil {
+		return nil, err
 	}
 
-	return players, rows.Err()
+	players := make([]model.Player, 0, len(rows))
+	for _, row := range rows {
+		players = append(players, mapPlayer(row))
+	}
+
+	return players, nil
 }
 
 // Insert 新建玩家（默认 tid_skin=-1；注册流程用 InsertWithSkin(…, 0)）。
@@ -74,147 +86,122 @@ func (r *PlayerRepository) Insert(uid int, name string) (int, error) {
 
 // InsertWithSkin 新建玩家并指定 tid_skin。
 func (r *PlayerRepository) InsertWithSkin(uid int, name string, tidSkin int) (int, error) {
-	now := php.Now()
-	query := `INSERT INTO players (uid, name, tid_skin, tid_cape, last_modified)
-		VALUES (?, ?, ?, 0, ?)`
-
-	var id int64
-	switch r.Dialect.Name {
-	case "pgsql":
-		query += " RETURNING pid"
-		if err := r.DB.QueryRow(db.Rebind(r.Dialect, query), uid, name, tidSkin, now).
-			Scan(&id); err != nil {
-			return 0, err
-		}
-	case "sqlsrv":
-		query += "; SELECT SCOPE_IDENTITY()"
-		if err := r.DB.QueryRow(db.Rebind(r.Dialect, query), uid, name, tidSkin, now).
-			Scan(&id); err != nil {
-			return 0, err
-		}
-	default:
-		result, err := r.DB.Exec(db.Rebind(r.Dialect, query), uid, name, tidSkin, now)
-		if err != nil {
-			return 0, err
-		}
-		id, err = result.LastInsertId()
-		if err != nil {
-			return 0, err
-		}
+	pid, err := db.Table("players").InsertGetID(r.ctx, db.Values{
+		"uid":           uid,
+		"name":          name,
+		"tid_skin":      tidSkin,
+		"tid_cape":      0,
+		"last_modified": now(),
+	})
+	if err != nil {
+		return 0, err
 	}
 
-	return int(id), nil
+	return int(pid), nil
 }
 
+// UpdateTextures 绑定角色皮肤/披风。
 func (r *PlayerRepository) UpdateTextures(pid, tidSkin, tidCape int) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect,
-		`UPDATE players SET tid_skin = ?, tid_cape = ?, last_modified = ? WHERE pid = ?`),
-		tidSkin, tidCape, php.Now(), pid)
+	_, err := db.Table("players").WhereEq("pid", pid).Update(r.ctx, db.Values{
+		"tid_skin":      tidSkin,
+		"tid_cape":      tidCape,
+		"last_modified": now(),
+	})
+
 	return err
 }
 
+// Delete 删除角色。
 func (r *PlayerRepository) Delete(pid int) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect, `DELETE FROM players WHERE pid = ?`), pid)
+	_, err := db.Table("players").WhereEq("pid", pid).Delete(r.ctx)
+
 	return err
 }
+
+// CountByUID 统计用户角色数（受 score_per_player 限制）。
 func (r *PlayerRepository) CountByUID(uid int) (int, error) {
-	var count int
-	err := r.DB.QueryRow(db.Rebind(r.Dialect,
-		`SELECT COUNT(*) FROM players WHERE uid = ?`), uid).Scan(&count)
-	return count, err
+	return db.Table("players").WhereEq("uid", uid).Count(r.ctx)
 }
+
+// FindByID 按 pid 查角色，未找到返回 (nil, nil)。
 func (r *PlayerRepository) FindByID(pid int) (*model.Player, error) {
-	query := `SELECT pid, uid, name, tid_skin, tid_cape, last_modified FROM players WHERE pid = ?`
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query), pid)
+	row, err := db.Table("players").WhereEq("pid", pid).First[models.Player](r.ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	if !rows.Next() {
-		return nil, nil
-	}
-	var player model.Player
-	var lastModified any
-	if err := rows.Scan(&player.PID, &player.UID, &player.Name, &player.TidSkin,
-		&player.TidCape, &lastModified); err != nil {
-		return nil, err
-	}
-	player.LastModified = db.TimeString(lastModified)
+
+	player := mapPlayer(row)
+
 	return &player, nil
 }
 
+// UpdateName 修改角色名。
 func (r *PlayerRepository) UpdateName(pid int, name string) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect,
-		`UPDATE players SET name = ?, last_modified = ? WHERE pid = ?`), name, php.Now(), pid)
+	_, err := db.Table("players").WhereEq("pid", pid).Update(r.ctx, db.Values{
+		"name":          name,
+		"last_modified": now(),
+	})
+
 	return err
 }
+
+// FindDetailByID 按 pid 返回玩家 + 用户权限。
 func (r *PlayerRepository) FindDetailByID(pid int) (*model.PlayerDetail, error) {
-	query := `SELECT p.pid, p.uid, p.name, p.tid_skin, p.tid_cape, p.last_modified, u.permission
-		FROM players p JOIN users u ON u.uid = p.uid WHERE p.pid = ?`
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query), pid)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	if !rows.Next() {
+	row, err := r.detailQuery().WhereEq("p.pid", pid).First[detailRow](r.ctx)
+	if db.IsNotFound(err) {
 		return nil, nil
 	}
-	var detail model.PlayerDetail
-	var lastModified any
-	if err := rows.Scan(&detail.PID, &detail.UID, &detail.Name, &detail.TidSkin,
-		&detail.TidCape, &lastModified, &detail.Permission); err != nil {
-		return nil, err
-	}
-	detail.LastModified = db.TimeString(lastModified)
-	return &detail, nil
-}
-
-func (r *PlayerRepository) AdminCount(q string) (int, error) {
-	query := `SELECT COUNT(*) FROM players`
-	args := []any{}
-	if q != "" {
-		query += ` WHERE name LIKE ?`
-		args = append(args, "%"+q+"%")
-	}
-	var count int
-	err := r.DB.QueryRow(db.Rebind(r.Dialect, query), args...).Scan(&count)
-	return count, err
-}
-
-func (r *PlayerRepository) AdminPage(q string, limit, offset int) ([]model.Player, error) {
-	query := `SELECT pid, uid, name, tid_skin, tid_cape, last_modified FROM players`
-	args := []any{}
-	if q != "" {
-		query += ` WHERE name LIKE ?`
-		args = append(args, "%"+q+"%")
-	}
-	query += ` ORDER BY pid DESC ` + paging(r.Dialect.Name, limit, offset)
-	rows, err := r.DB.Query(db.Rebind(r.Dialect, query), args...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var result []model.Player
-	for rows.Next() {
-		var player model.Player
-		var lastModified any
-		if err := rows.Scan(&player.PID, &player.UID, &player.Name, &player.TidSkin,
-			&player.TidCape, &lastModified); err != nil {
-			return nil, err
-		}
-		player.LastModified = db.TimeString(lastModified)
-		result = append(result, player)
-	}
-	return result, rows.Err()
+
+	return row.detail(), nil
 }
 
+// AdminCount 后台角色列表的筛选总数。
+func (r *PlayerRepository) AdminCount(q string) (int, error) {
+	query := db.Table("players")
+	if q != "" {
+		query = query.WhereLike("name", like(q), false)
+	}
+
+	return query.Count(r.ctx)
+}
+
+// AdminPage 后台角色列表分页（按 pid 倒序）。
+func (r *PlayerRepository) AdminPage(q string, limit, offset int) ([]model.Player, error) {
+	query := db.Table("players")
+	if q != "" {
+		query = query.WhereLike("name", like(q), false)
+	}
+
+	rows, err := query.OrderByDesc("pid").Limit(limit).Offset(offset).Get[models.Player](r.ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	players := make([]model.Player, 0, len(rows))
+	for _, row := range rows {
+		players = append(players, mapPlayer(row))
+	}
+
+	return players, nil
+}
+
+// UpdateOwner 转移角色归属。
 func (r *PlayerRepository) UpdateOwner(pid, uid int) error {
-	_, err := r.DB.Exec(db.Rebind(r.Dialect,
-		`UPDATE players SET uid = ?, last_modified = ? WHERE pid = ?`), uid, php.Now(), pid)
+	_, err := db.Table("players").WhereEq("pid", pid).Update(r.ctx, db.Values{
+		"uid":           uid,
+		"last_modified": now(),
+	})
+
 	return err
 }
+
+// CountAll 站点统计：角色总数。
 func (r *PlayerRepository) CountAll() (int, error) {
-	var count int
-	err := r.DB.QueryRow(db.Rebind(r.Dialect, `SELECT COUNT(*) FROM players`)).Scan(&count)
-	return count, err
+	return db.Table("players").Count(r.ctx)
 }

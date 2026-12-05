@@ -21,7 +21,6 @@ import (
 	"neoskin/internal/oauth"
 	"neoskin/internal/php"
 	"neoskin/internal/repo"
-	"neoskin/internal/runtime"
 )
 
 type OAuthController struct{}
@@ -30,21 +29,17 @@ func NewOAuthController() *OAuthController {
 	return &OAuthController{}
 }
 
-func (r *OAuthController) repository() (*repo.OAuthRepository, *oauth.Keys, *web.Response) {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return nil, nil, nil
-	}
+func (r *OAuthController) repository(ctx httpctx.Context) (*repo.OAuthRepository, *oauth.Keys, *web.Response) {
 	keys, err := oauth.RuntimeKeys()
 	if err != nil {
 		return nil, nil, nil
 	}
-	return repo.NewOAuthRepository(conn, dialect), keys, nil
+	return repo.NewOAuthRepository(ctx.Raw()), keys, nil
 }
 
 // Scopes 处理 GET /oauth/scopes。
 func (r *OAuthController) Scopes(ctx httpctx.Context) *web.Response {
-	repository, _, _ := r.repository()
+	repository, _, _ := r.repository(ctx)
 	scopes := map[string]string{}
 	for name, description := range oauth.DefaultScopes {
 		scopes[name] = description
@@ -287,7 +282,7 @@ func (r *OAuthController) Deny(ctx httpctx.Context) *web.Response {
 
 // Token 处理 POST /oauth/token。
 func (r *OAuthController) Token(ctx httpctx.Context) *web.Response {
-	repository, keys, _ := r.repository()
+	repository, keys, _ := r.repository(ctx)
 	grantType := ctx.Request().Input("grant_type")
 	switch grantType {
 	case "authorization_code":
@@ -473,17 +468,13 @@ func (r *OAuthController) DeleteToken(ctx httpctx.Context) *web.Response {
 
 func (r *OAuthController) userAndRepo(ctx httpctx.Context) (*model.User,
 	*repo.OAuthRepository, *web.Response) {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return nil, nil, nil
-	}
-	users := repo.NewUserRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx.Raw())
 	user, _, err := auth.CurrentUser(ctx.Raw(), users)
 	if err != nil || user == nil {
 		return nil, nil, ctx.Response().Json(nethttp.StatusUnauthorized,
 			httpctx.Json{"message": "Unauthenticated."})
 	}
-	return user, repo.NewOAuthRepository(conn, dialect), nil
+	return user, repo.NewOAuthRepository(ctx.Raw()), nil
 }
 
 // PersonalTokens 处理 GET /oauth/personal-access-tokens。

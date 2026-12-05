@@ -1,7 +1,7 @@
 package controllers
 
 import (
-	"database/sql"
+	"context"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -15,7 +15,6 @@ import (
 	"go.laravel.com/web"
 
 	localeMiddleware "neoskin/app/http/middleware"
-	"neoskin/internal/db"
 	"neoskin/internal/php"
 	"neoskin/internal/repo"
 	"neoskin/internal/view"
@@ -29,7 +28,7 @@ func NewCommunicationsController() *CommunicationsController {
 
 // Index 处理 GET /admin/communications（当前返回消息分页 JSON）。
 func (r *CommunicationsController) Index(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -38,7 +37,7 @@ func (r *CommunicationsController) Index(ctx httpctx.Context) *web.Response {
 		page = 1
 	}
 	const perPage = 15
-	communications := repo.NewCommunicationRepository(conn, dialect)
+	communications := repo.NewCommunicationRepository(ctx.Raw())
 	total, err := communications.CountMessages()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -61,12 +60,12 @@ func (r *CommunicationsController) Index(ctx httpctx.Context) *web.Response {
 
 // Editor 处理 GET /api/admin/communications/{communication}：编辑器初始数据。
 func (r *CommunicationsController) Editor(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
 	id := ctx.Request().RouteInt("communication")
-	row, err := repo.NewCommunicationRepository(conn, dialect).Find(id)
+	row, err := repo.NewCommunicationRepository(ctx.Raw()).Find(id)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -102,7 +101,7 @@ func (r *CommunicationsController) Editor(ctx httpctx.Context) *web.Response {
 
 // CommunicationsPage 处理 GET /admin/communications（历史列表页）。
 func (r *CommunicationsController) CommunicationsPage(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdminPage(ctx)
+	_, resp := requireAdminPage(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -111,7 +110,7 @@ func (r *CommunicationsController) CommunicationsPage(ctx httpctx.Context) *web.
 		page = 1
 	}
 	const perPage = 15
-	communications := repo.NewCommunicationRepository(conn, dialect)
+	communications := repo.NewCommunicationRepository(ctx.Raw())
 	total, err := communications.CountMessages()
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -221,7 +220,7 @@ func (r *CommunicationsController) CommunicationsPage(ctx httpctx.Context) *web.
 
 // Store 处理 POST /admin/communications。
 func (r *CommunicationsController) Store(ctx httpctx.Context) *web.Response {
-	admin, conn, dialect, resp := requireAdmin(ctx)
+	admin, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -229,7 +228,7 @@ func (r *CommunicationsController) Store(ctx httpctx.Context) *web.Response {
 	if len(errs) > 0 {
 		return validationFailed(ctx, errs)
 	}
-	communications := repo.NewCommunicationRepository(conn, dialect)
+	communications := repo.NewCommunicationRepository(ctx.Raw())
 	if row.Kind == repo.CommunicationAnnouncement {
 		existing, _ := communications.FindLatestAnnouncement(row.Locale)
 		if existing != nil {
@@ -249,18 +248,18 @@ func (r *CommunicationsController) Store(ctx httpctx.Context) *web.Response {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	row.ID = id
-	deliver(conn, dialect, row)
+	deliver(ctx.Raw(), row)
 	return communicationSaved(ctx, row, row.Kind == repo.CommunicationAnnouncement)
 }
 
 // Update 处理 PUT /admin/communications/{communication}。
 func (r *CommunicationsController) Update(ctx httpctx.Context) *web.Response {
-	admin, conn, dialect, resp := requireAdmin(ctx)
+	admin, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
 	id := ctx.Request().RouteInt("communication")
-	communications := repo.NewCommunicationRepository(conn, dialect)
+	communications := repo.NewCommunicationRepository(ctx.Raw())
 	existing, err := communications.Find(id)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -282,18 +281,18 @@ func (r *CommunicationsController) Update(ctx httpctx.Context) *web.Response {
 	if err := communications.Update(row); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	deliver(conn, dialect, row)
+	deliver(ctx.Raw(), row)
 	return communicationSaved(ctx, row, row.Kind == repo.CommunicationAnnouncement)
 }
 
 // Withdraw 处理 POST /admin/communications/{communication}/withdraw。
 func (r *CommunicationsController) Withdraw(ctx httpctx.Context) *web.Response {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
 	id := ctx.Request().RouteInt("communication")
-	if err := repo.NewCommunicationRepository(conn, dialect).Withdraw(id); err != nil {
+	if err := repo.NewCommunicationRepository(ctx.Raw()).Withdraw(id); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if ctx.Request().Header("X-Neoskin-Spa") != "" {
@@ -307,7 +306,7 @@ func (r *CommunicationsController) Withdraw(ctx httpctx.Context) *web.Response {
 
 // Preview 处理 POST /admin/communications/preview。
 func (r *CommunicationsController) Preview(ctx httpctx.Context) *web.Response {
-	_, _, _, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -322,7 +321,7 @@ func (r *CommunicationsController) Preview(ctx httpctx.Context) *web.Response {
 
 // Import 处理 POST /admin/communications/import。
 func (r *CommunicationsController) Import(ctx httpctx.Context) *web.Response {
-	_, _, _, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -396,7 +395,7 @@ func buildCommunication(ctx httpctx.Context) (repo.CommunicationRow, map[string]
 	return row, errs
 }
 
-func deliver(conn *sql.DB, dialect *db.Dialect, row repo.CommunicationRow) {
+func deliver(dbctx context.Context, row repo.CommunicationRow) {
 	if row.Status != repo.CommunicationPublished ||
 		(row.Kind != repo.CommunicationMessage && row.Kind != repo.CommunicationBoth) {
 		return
@@ -411,8 +410,8 @@ func deliver(conn *sql.DB, dialect *db.Dialect, row repo.CommunicationRow) {
 	}
 	email, _ := audience["email"].(string)
 
-	users := repo.NewUserRepository(conn, dialect)
-	notifications := repo.NewNotificationRepository(conn, dialect)
+	users := repo.NewUserRepository(dbctx)
+	notifications := repo.NewNotificationRepository(dbctx)
 	ids, err := users.IdsForAudience(receiver, uid, email)
 	if err != nil {
 		return

@@ -1,26 +1,16 @@
 package service
 
 import (
-	"context"
-	"path/filepath"
 	"testing"
 
-	"neoskin/internal/db"
+	"neoskin/internal/dbtest"
 )
 
+// TestOptionService 验证默认值、写入、以及新实例从库里重新读取。
 func TestOptionService(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "option.sqlite")
-	conn, dialect, err := db.Open(db.Config{Connection: "sqlite", Database: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
+	ctx := dbtest.Open(t)
 
-	if _, err := db.NewInstaller(conn, dialect).Install(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-
-	options := NewOption(conn, dialect)
+	options := NewOption(ctx)
 	if got := options.Int("user_initial_score", 0); got != 1000 {
 		t.Fatalf("default score=%d", got)
 	}
@@ -38,7 +28,7 @@ func TestOptionService(t *testing.T) {
 	if err := options.Set("user_initial_score", "7"); err != nil {
 		t.Fatal(err)
 	}
-	fresh := NewOption(conn, dialect)
+	fresh := NewOption(ctx)
 	if got := fresh.Int("user_initial_score", 0); got != 7 {
 		t.Fatalf("persisted score=%d", got)
 	}

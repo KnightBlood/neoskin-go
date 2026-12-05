@@ -1,7 +1,7 @@
 package controllers
 
 import (
-	"database/sql"
+	"context"
 	nethttp "net/http"
 	"strings"
 
@@ -9,7 +9,6 @@ import (
 
 	"go.laravel.com/web"
 
-	"neoskin/internal/db"
 	"neoskin/internal/minecraft"
 	"neoskin/internal/model"
 	"neoskin/internal/plugin"
@@ -35,13 +34,8 @@ func (r *TextureController) PlayerJSON(ctx httpctx.Context) *web.Response {
 	}
 	name := strings.TrimSuffix(raw, ".json")
 
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-
-	players := repo.NewPlayerRepository(conn, dialect)
-	textures := repo.NewTextureRepository(conn, dialect)
+	players := repo.NewPlayerRepository(ctx.Raw())
+	textures := repo.NewTextureRepository(ctx.Raw())
 
 	player, err := players.FindDetailByName(name)
 	if err != nil {
@@ -110,15 +104,11 @@ func (r *TextureController) Texture(ctx httpctx.Context) *web.Response {
 
 // Raw 处理 GET /raw/{tid}：按 tid 下载原始纹理。
 func (r *TextureController) Raw(ctx httpctx.Context) *web.Response {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	if !service.NewOption(conn, dialect).Bool("allow_downloading_texture", true) {
+	if !service.NewOption(ctx.Raw()).Bool("allow_downloading_texture", true) {
 		return ctx.Response().String(nethttp.StatusForbidden, "Forbidden")
 	}
 
-	texture, err := repo.NewTextureRepository(conn, dialect).FindByTid(ctx.Request().RouteInt("tid"))
+	texture, err := repo.NewTextureRepository(ctx.Raw()).FindByTid(ctx.Request().RouteInt("tid"))
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -185,20 +175,16 @@ func textureStore() *storage.Local {
 	return storage.NewLocal(runtime.StorageRoot())
 }
 
-func (r *TextureController) textureByTid(conn *sql.DB, dialect *db.Dialect, tid int) (*model.Texture, error) {
+func (r *TextureController) textureByTid(dbctx context.Context, tid int) (*model.Texture, error) {
 	if tid <= 0 {
 		return nil, nil
 	}
-	return repo.NewTextureRepository(conn, dialect).FindByTid(tid)
+	return repo.NewTextureRepository(dbctx).FindByTid(tid)
 }
 
 // AvatarByTexture 处理 GET /avatar/{tid}。
 func (r *TextureController) AvatarByTexture(ctx httpctx.Context) *web.Response {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	texture, err := r.textureByTid(conn, dialect, ctx.Request().RouteInt("tid"))
+	texture, err := r.textureByTid(ctx.Raw(), ctx.Request().RouteInt("tid"))
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -210,11 +196,7 @@ func (r *TextureController) AvatarByTexture(ctx httpctx.Context) *web.Response {
 
 // AvatarByHash 处理 GET /avatar/hash/{hash}。
 func (r *TextureController) AvatarByHash(ctx httpctx.Context) *web.Response {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	texture, err := repo.NewTextureRepository(conn, dialect).FindByHash(ctx.Request().Route("hash"))
+	texture, err := repo.NewTextureRepository(ctx.Raw()).FindByHash(ctx.Request().Route("hash"))
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -226,11 +208,7 @@ func (r *TextureController) AvatarByHash(ctx httpctx.Context) *web.Response {
 
 // AvatarByPlayer 处理 GET /avatar/player/{name}。
 func (r *TextureController) AvatarByPlayer(ctx httpctx.Context) *web.Response {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	player, err := repo.NewPlayerRepository(conn, dialect).
+	player, err := repo.NewPlayerRepository(ctx.Raw()).
 		FindDetailByName(ctx.Request().Route("name"))
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -238,7 +216,7 @@ func (r *TextureController) AvatarByPlayer(ctx httpctx.Context) *web.Response {
 	if player == nil {
 		return ctx.Response().String(nethttp.StatusNotFound, "Not Found")
 	}
-	texture, err := r.textureByTid(conn, dialect, player.TidSkin)
+	texture, err := r.textureByTid(ctx.Raw(), player.TidSkin)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -247,18 +225,14 @@ func (r *TextureController) AvatarByPlayer(ctx httpctx.Context) *web.Response {
 
 // AvatarByUser 处理 GET /avatar/user/{uid}。
 func (r *TextureController) AvatarByUser(ctx httpctx.Context) *web.Response {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	user, err := repo.NewUserRepository(conn, dialect).FindByID(ctx.Request().RouteInt("uid"))
+	user, err := repo.NewUserRepository(ctx.Raw()).FindByID(ctx.Request().RouteInt("uid"))
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
 		return avatarResponse(ctx, nil)
 	}
-	texture, err := r.textureByTid(conn, dialect, user.Avatar)
+	texture, err := r.textureByTid(ctx.Raw(), user.Avatar)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -267,11 +241,7 @@ func (r *TextureController) AvatarByUser(ctx httpctx.Context) *web.Response {
 
 // Preview 处理 GET /preview/{texture}。
 func (r *TextureController) Preview(ctx httpctx.Context) *web.Response {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	texture, err := r.textureByTid(conn, dialect, ctx.Request().RouteInt("texture"))
+	texture, err := r.textureByTid(ctx.Raw(), ctx.Request().RouteInt("texture"))
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -283,11 +253,7 @@ func (r *TextureController) Preview(ctx httpctx.Context) *web.Response {
 
 // PreviewByHash 处理 GET /preview/hash/{hash}。
 func (r *TextureController) PreviewByHash(ctx httpctx.Context) *web.Response {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	texture, err := repo.NewTextureRepository(conn, dialect).FindByHash(ctx.Request().Route("hash"))
+	texture, err := repo.NewTextureRepository(ctx.Raw()).FindByHash(ctx.Request().Route("hash"))
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}

@@ -2,7 +2,6 @@ package controllers
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -17,7 +16,6 @@ import (
 
 	localeMiddleware "neoskin/app/http/middleware"
 	"neoskin/internal/auth"
-	"neoskin/internal/db"
 	"neoskin/internal/i18n"
 	"neoskin/internal/model"
 	"neoskin/internal/php"
@@ -68,11 +66,7 @@ type libraryRowJSON struct {
 
 // Library 处理 GET /skinlib/list。
 func (r *SkinlibController) Library(ctx httpctx.Context) *web.Response {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	user, _, _, _ := currentUser(ctx)
+	user, _ := currentUser(ctx)
 
 	filter := ctx.Request().Input("filter", "skin")
 	keyword := ctx.Request().Input("keyword")
@@ -90,7 +84,7 @@ func (r *SkinlibController) Library(ctx httpctx.Context) *web.Response {
 		admin = user.IsAdmin()
 	}
 
-	textures := repo.NewTextureRepository(conn, dialect)
+	textures := repo.NewTextureRepository(ctx.Raw())
 	total, err := textures.LibraryCount(filter, keyword, uploader, viewerUID, admin)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -140,7 +134,7 @@ func (r *SkinlibController) Library(ctx httpctx.Context) *web.Response {
 
 // Info 处理 GET /skinlib/info/{texture}、/texture/{texture}。
 func (r *SkinlibController) Info(ctx httpctx.Context) *web.Response {
-	texture, user, conn, dialect, resp := r.textureForView(ctx)
+	texture, user, resp := r.textureForView(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -148,9 +142,6 @@ func (r *SkinlibController) Info(ctx httpctx.Context) *web.Response {
 		(user.UID != texture.Uploader && !user.IsAdmin())) {
 		return ctx.Response().String(nethttp.StatusForbidden, "This texture is private.")
 	}
-	_ = conn
-	_ = dialect
-
 	return ctx.Response().Json(nethttp.StatusOK, toTextureJSON(*texture))
 }
 
@@ -162,19 +153,15 @@ func (r *SkinlibController) Show(ctx httpctx.Context) *web.Response {
 // skinlibShell 构建皮肤库页面公共数据（顶部导航 + 页脚）。
 func (r *SkinlibController) skinlibShell(ctx httpctx.Context, titleKey string,
 	extra map[string]any) (*view.SkinlibData, *i18n.Translator, *web.Response) {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	locale := localeMiddleware.LocaleOf(ctx)
-	translator := i18n.New(locale, repo.NewLanguageLineRepository(conn, dialect).Overrides(locale))
+	translator := i18n.New(locale, repo.NewLanguageLineRepository(ctx.Raw()).Overrides(locale))
 	siteName := localizedOption(options, "site_name", locale, "NeoSkin")
 	navbarColor := options.Get("navbar_color")
 	if navbarColor == "" {
 		navbarColor = "cyan"
 	}
-	user, _, _ := auth.CurrentUser(ctx.Raw(), repo.NewUserRepository(conn, dialect))
+	user, _, _ := auth.CurrentUser(ctx.Raw(), repo.NewUserRepository(ctx.Raw()))
 
 	extraJSON, _ := json.Marshal(extra)
 	data := &view.SkinlibData{
@@ -210,7 +197,7 @@ func renderSkinlibPage(ctx httpctx.Context, name string, data *view.SkinlibData,
 
 // IndexPage 处理 GET /skinlib（浏览页，数据由前端调用 /skinlib/list）。
 func (r *SkinlibController) IndexPage(ctx httpctx.Context) *web.Response {
-	user, _, _, _ := currentUser(ctx)
+	user, _ := currentUser(ctx)
 	uid := 0
 	if user != nil {
 		uid = user.UID
@@ -225,11 +212,7 @@ func (r *SkinlibController) IndexPage(ctx httpctx.Context) *web.Response {
 
 // ShowPage 处理 GET /skinlib/show/{texture}。
 func (r *SkinlibController) ShowPage(ctx httpctx.Context) *web.Response {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	textures := repo.NewTextureRepository(conn, dialect)
+	textures := repo.NewTextureRepository(ctx.Raw())
 	texture, err := textures.FindByTid(ctx.Request().RouteInt("texture"))
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -238,12 +221,12 @@ func (r *SkinlibController) ShowPage(ctx httpctx.Context) *web.Response {
 		return ctx.Response().String(nethttp.StatusNotFound, "Not Found")
 	}
 
-	user, _, _, _ := currentUser(ctx)
+	user, _ := currentUser(ctx)
 	uid, admin := 0, false
 	if user != nil {
 		uid, admin = user.UID, user.IsAdmin()
 	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	data, translator, resp := r.skinlibShell(ctx, "skinlib.show.title", map[string]any{
 		"download":   options.Bool("allow_downloading_texture", true),
 		"currentUid": uid,
@@ -258,21 +241,21 @@ func (r *SkinlibController) ShowPage(ctx httpctx.Context) *web.Response {
 
 // UploadPage 处理 GET /skinlib/upload（需要登录且邮箱已验证）。
 func (r *SkinlibController) UploadPage(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
 		return ctx.Response().Redirect(nethttp.StatusFound, "/auth/login")
 	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	if options.Bool("require_verification", false) && !user.Verified {
 		// PHP CheckUserVerified：abort(403, trans('auth.check.verified'))。
 		return ctx.Response().String(nethttp.StatusForbidden, t(ctx, "auth.check.verified"))
 	}
 
 	locale := localeMiddleware.LocaleOf(ctx)
-	translator := i18n.New(locale, repo.NewLanguageLineRepository(conn, dialect).Overrides(locale))
+	translator := i18n.New(locale, repo.NewLanguageLineRepository(ctx.Raw()).Overrides(locale))
 	rule := translator.Trans("skinlib.upload.name-rule")
 	if regexpValue := options.Get("texture_name_regexp"); regexpValue != "" {
 		rule = translator.Trans("skinlib.upload.name-rule-regexp",
@@ -296,13 +279,13 @@ func (r *SkinlibController) UploadPage(ctx httpctx.Context) *web.Response {
 	return renderSkinlibPage(ctx, "skinlib_upload", data, translator)
 } // Delete 处理 DELETE /texture/{texture}。
 func (r *SkinlibController) Delete(ctx httpctx.Context) *web.Response {
-	texture, user, conn, dialect, resp := r.textureForManage(ctx)
+	texture, user, resp := r.textureForManage(ctx)
 	if resp != nil {
 		return resp
 	}
 	_ = user
 
-	textures := repo.NewTextureRepository(conn, dialect)
+	textures := repo.NewTextureRepository(ctx.Raw())
 	plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventTextureDeleting, Payload: texture.Tid})
 	count, _ := textures.CountByHash(texture.Hash)
 	if count <= 1 {
@@ -319,13 +302,13 @@ func (r *SkinlibController) Delete(ctx httpctx.Context) *web.Response {
 
 // Privacy 处理 PUT /texture/{texture}/privacy。
 func (r *SkinlibController) Privacy(ctx httpctx.Context) *web.Response {
-	texture, _, conn, dialect, resp := r.textureForManage(ctx)
+	texture, _, resp := r.textureForManage(ctx)
 	if resp != nil {
 		return resp
 	}
-	options := service.NewOption(conn, dialect)
-	users := repo.NewUserRepository(conn, dialect)
-	textures := repo.NewTextureRepository(conn, dialect)
+	options := service.NewOption(ctx.Raw())
+	users := repo.NewUserRepository(ctx.Raw())
+	textures := repo.NewTextureRepository(ctx.Raw())
 
 	uploader, err := users.FindByID(texture.Uploader)
 	if err != nil || uploader == nil {
@@ -373,7 +356,7 @@ func (r *SkinlibController) Privacy(ctx httpctx.Context) *web.Response {
 
 // Rename 处理 PUT /texture/{texture}/name。
 func (r *SkinlibController) Rename(ctx httpctx.Context) *web.Response {
-	texture, _, conn, dialect, resp := r.textureForManage(ctx)
+	texture, _, resp := r.textureForManage(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -381,7 +364,7 @@ func (r *SkinlibController) Rename(ctx httpctx.Context) *web.Response {
 	if name == "" {
 		return validationFailed(ctx, map[string][]string{"name": {vRequired(ctx, "name")}})
 	}
-	if err := repo.NewTextureRepository(conn, dialect).UpdateName(texture.Tid, name); err != nil {
+	if err := repo.NewTextureRepository(ctx.Raw()).UpdateName(texture.Tid, name); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
@@ -391,7 +374,7 @@ func (r *SkinlibController) Rename(ctx httpctx.Context) *web.Response {
 
 // Type 处理 PUT /texture/{texture}/type。
 func (r *SkinlibController) Type(ctx httpctx.Context) *web.Response {
-	texture, _, conn, dialect, resp := r.textureForManage(ctx)
+	texture, _, resp := r.textureForManage(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -401,7 +384,7 @@ func (r *SkinlibController) Type(ctx httpctx.Context) *web.Response {
 			"type": {vIn(ctx, "type")},
 		})
 	}
-	if err := repo.NewTextureRepository(conn, dialect).UpdateType(texture.Tid, textureType); err != nil {
+	if err := repo.NewTextureRepository(ctx.Raw()).UpdateType(texture.Tid, textureType); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
@@ -409,46 +392,44 @@ func (r *SkinlibController) Type(ctx httpctx.Context) *web.Response {
 	})
 }
 
-func (r *SkinlibController) textureForView(ctx httpctx.Context) (*model.Texture,
-	*model.User, *sql.DB, *db.Dialect, *web.Response) {
-	user, conn, dialect, err := currentUser(ctx)
+func (r *SkinlibController) textureForView(ctx httpctx.Context) (*model.Texture, *model.User, *web.Response) {
+	user, err := currentUser(ctx)
 	if err != nil {
-		return nil, nil, nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
+		return nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	tid := ctx.Request().RouteInt("texture")
-	texture, err := repo.NewTextureRepository(conn, dialect).FindByTid(tid)
+	texture, err := repo.NewTextureRepository(ctx.Raw()).FindByTid(tid)
 	if err != nil {
-		return nil, nil, nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
+		return nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if texture == nil {
-		return nil, nil, nil, nil, ctx.Response().String(nethttp.StatusNotFound, "Not Found")
+		return nil, nil, ctx.Response().String(nethttp.StatusNotFound, "Not Found")
 	}
-	return texture, user, conn, dialect, nil
+	return texture, user, nil
 }
 
-func (r *SkinlibController) textureForManage(ctx httpctx.Context) (*model.Texture,
-	*model.User, *sql.DB, *db.Dialect, *web.Response) {
-	texture, user, conn, dialect, resp := r.textureForView(ctx)
+func (r *SkinlibController) textureForManage(ctx httpctx.Context) (*model.Texture, *model.User, *web.Response) {
+	texture, user, resp := r.textureForView(ctx)
 	if resp != nil {
-		return nil, nil, nil, nil, resp
+		return nil, nil, resp
 	}
 	if user == nil {
-		return nil, nil, nil, nil, ctx.Response().Json(nethttp.StatusUnauthorized,
+		return nil, nil, ctx.Response().Json(nethttp.StatusUnauthorized,
 			httpctx.Json{"message": "Unauthenticated."})
 	}
-	if denied := requireVerified(ctx, user, service.NewOption(conn, dialect)); denied != nil {
-		return nil, nil, nil, nil, denied
+	if denied := requireVerified(ctx, user, service.NewOption(ctx.Raw())); denied != nil {
+		return nil, nil, denied
 	}
 	if user.UID != texture.Uploader && !user.IsAdmin() {
-		return nil, nil, nil, nil, ctx.Response().Json(nethttp.StatusForbidden,
+		return nil, nil, ctx.Response().Json(nethttp.StatusForbidden,
 			httpctx.Json{"code": 1, "message": t(ctx, "skinlib.no-permission")})
 	}
-	return texture, user, conn, dialect, nil
+	return texture, user, nil
 }
 
 // Upload 处理 POST /texture（multipart：file/name/type/public）。
 func (r *SkinlibController) Upload(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -457,7 +438,7 @@ func (r *SkinlibController) Upload(ctx httpctx.Context) *web.Response {
 			"message": "Unauthenticated.",
 		})
 	}
-	if denied := requireVerified(ctx, user, service.NewOption(conn, dialect)); denied != nil {
+	if denied := requireVerified(ctx, user, service.NewOption(ctx.Raw())); denied != nil {
 		return denied
 	}
 
@@ -485,7 +466,7 @@ func (r *SkinlibController) Upload(ctx httpctx.Context) *web.Response {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	maxSize := options.Int("max_upload_file_size", 1024) * 1024
 	if maxSize > 0 && len(data) > maxSize {
 		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
@@ -531,7 +512,7 @@ func (r *SkinlibController) Upload(ctx httpctx.Context) *web.Response {
 	body := sanitized.Bytes()
 	hash := php.Sha256Hex(body)
 
-	textures := repo.NewTextureRepository(conn, dialect)
+	textures := repo.NewTextureRepository(ctx.Raw())
 	if duplicated, _ := textures.FindPublicOrMine(hash, user.UID); duplicated != nil {
 		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 2, "message": t(ctx, "skinlib.upload.repeated"),
@@ -566,10 +547,10 @@ func (r *SkinlibController) Upload(ctx httpctx.Context) *web.Response {
 			return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 		}
 	}
-	if err := repo.NewClosetRepository(conn, dialect).Add(user.UID, tid, name); err != nil {
+	if err := repo.NewClosetRepository(ctx.Raw()).Add(user.UID, tid, name); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	if err := repo.NewUserRepository(conn, dialect).UpdateScore(user.UID, user.Score-cost); err != nil {
+	if err := repo.NewUserRepository(ctx.Raw()).UpdateScore(user.UID, user.Score-cost); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 

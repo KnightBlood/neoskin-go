@@ -13,7 +13,6 @@ import (
 	localeMiddleware "neoskin/app/http/middleware"
 	"neoskin/internal/i18n"
 	"neoskin/internal/repo"
-	"neoskin/internal/runtime"
 	"neoskin/internal/service"
 	"neoskin/internal/view"
 )
@@ -21,13 +20,9 @@ import (
 // renderAuthPage 渲染 auth-* 页面（登录/注册/找回/绑定/验证）。
 func renderAuthPage(ctx httpctx.Context, page, titleKey string,
 	extra map[string]any, message, errMessage, nickname string) *web.Response {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
-	}
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	locale := localeMiddleware.LocaleOf(ctx)
-	translator := i18n.New(locale, repo.NewLanguageLineRepository(conn, dialect).Overrides(locale))
+	translator := i18n.New(locale, repo.NewLanguageLineRepository(ctx.Raw()).Overrides(locale))
 	siteName := localizedOption(options, "site_name", locale, "NeoSkin")
 
 	extraJSON, _ := json.Marshal(extra)
@@ -64,10 +59,6 @@ func pullFlash(ctx httpctx.Context, key string) string {
 }
 
 // pageOptions 返回 options 服务；数据库不可用时返回带默认值的空配置。
-func pageOptions() *service.Option {
-	conn, dialect, err := runtime.Connection()
-	if err != nil {
-		return service.NewOption(nil, nil)
-	}
-	return service.NewOption(conn, dialect)
+func pageOptions(ctx httpctx.Context) *service.Option {
+	return service.NewOption(ctx.Raw())
 }

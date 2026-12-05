@@ -21,11 +21,11 @@ func NewAdminClosetController() *AdminClosetController {
 
 func (r *AdminClosetController) target(ctx httpctx.Context) (*model.User,
 	*repo.UserRepository, *web.Response) {
-	_, conn, dialect, resp := requireAdmin(ctx)
+	_, resp := requireAdmin(ctx)
 	if resp != nil {
 		return nil, nil, resp
 	}
-	users := repo.NewUserRepository(conn, dialect)
+	users := repo.NewUserRepository(ctx.Raw())
 	target, err := users.FindByID(ctx.Request().RouteInt("user"))
 	if err != nil {
 		return nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -42,7 +42,7 @@ func (r *AdminClosetController) List(ctx httpctx.Context) *web.Response {
 	if resp != nil {
 		return resp
 	}
-	items, err := repo.NewClosetRepository(users.DB, users.Dialect).AllForUser(target.UID)
+	items, err := repo.NewClosetRepository(users.Context()).AllForUser(target.UID)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -60,7 +60,7 @@ func (r *AdminClosetController) Add(ctx httpctx.Context) *web.Response {
 		return resp
 	}
 	tid := ctx.Request().InputInt("tid")
-	textures := repo.NewTextureRepository(users.DB, users.Dialect)
+	textures := repo.NewTextureRepository(users.Context())
 	texture, err := textures.FindByTid(tid)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -71,7 +71,7 @@ func (r *AdminClosetController) Add(ctx httpctx.Context) *web.Response {
 		})
 	}
 
-	closet := repo.NewClosetRepository(users.DB, users.Dialect)
+	closet := repo.NewClosetRepository(users.Context())
 	if exists, _ := closet.InCloset(target.UID, tid); exists {
 		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "user.closet.add.repeated"),
@@ -96,7 +96,7 @@ func (r *AdminClosetController) Remove(ctx httpctx.Context) *web.Response {
 		return resp
 	}
 	tid := ctx.Request().InputInt("tid")
-	closet := repo.NewClosetRepository(users.DB, users.Dialect)
+	closet := repo.NewClosetRepository(users.Context())
 	item, err := closet.FindItem(target.UID, tid)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())

@@ -49,7 +49,7 @@ func (r *UpdateController) manager() *update.Manager {
 
 // Show 处理 GET /admin/update。
 func (r *UpdateController) Show(ctx httpctx.Context) *web.Response {
-	if _, _, _, resp := requireAdmin(ctx); resp != nil {
+	if _, resp := requireAdmin(ctx); resp != nil {
 		return resp
 	}
 	current := facades.Config().GetString("app.version", "6.0.11_patch")
@@ -108,7 +108,7 @@ func (r *UpdateController) Show(ctx httpctx.Context) *web.Response {
 
 // UpdatePage 处理 GET /admin/update（HTML 页面）。
 func (r *UpdateController) UpdatePage(ctx httpctx.Context) *web.Response {
-	if _, _, _, resp := requireAdminPage(ctx); resp != nil {
+	if _, resp := requireAdminPage(ctx); resp != nil {
 		return resp
 	}
 	current := facades.Config().GetString("app.version", "6.0.11_patch")
@@ -153,7 +153,7 @@ func (r *UpdateController) UpdatePage(ctx httpctx.Context) *web.Response {
 
 // Download 处理 POST /admin/update/download。
 func (r *UpdateController) Download(ctx httpctx.Context) *web.Response {
-	if _, _, _, resp := requireAdmin(ctx); resp != nil {
+	if _, resp := requireAdmin(ctx); resp != nil {
 		return resp
 	}
 	info, _ := r.remoteInfo(ctx)
@@ -219,7 +219,7 @@ func (r *UpdateController) Download(ctx httpctx.Context) *web.Response {
 
 // Upload 处理 POST /admin/update/upload。
 func (r *UpdateController) Upload(ctx httpctx.Context) *web.Response {
-	if _, _, _, resp := requireAdmin(ctx); resp != nil {
+	if _, resp := requireAdmin(ctx); resp != nil {
 		return resp
 	}
 	file, err := ctx.Request().File("package")
@@ -242,7 +242,7 @@ func (r *UpdateController) Upload(ctx httpctx.Context) *web.Response {
 
 // Install 处理 POST /admin/update/install。
 func (r *UpdateController) Install(ctx httpctx.Context) *web.Response {
-	if _, _, _, resp := requireAdmin(ctx); resp != nil {
+	if _, resp := requireAdmin(ctx); resp != nil {
 		return resp
 	}
 	wantsJSON := strings.Contains(strings.ToLower(ctx.Request().Header("Accept")), "application/json") ||
@@ -305,8 +305,8 @@ func (r *UpdateController) redirectNotice(ctx httpctx.Context, key, message stri
 
 func (r *UpdateController) remoteInfo(ctx httpctx.Context) (*updateRemote, string) {
 	source := facades.Config().GetString("app.update_source")
-	if _, conn, dialect, resp := requireAdmin(ctx); resp == nil {
-		if value := service.NewOption(conn, dialect).Get("update_source"); value != "" {
+	if _, resp := requireAdmin(ctx); resp == nil {
+		if value := service.NewOption(ctx.Raw()).Get("update_source"); value != "" {
 			source = value
 		}
 	}

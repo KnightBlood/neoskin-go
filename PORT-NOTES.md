@@ -5,7 +5,9 @@
 > ⚠️ **本文档中与框架相关的部分（Goravel facade、`artisan` 入口、GORM、`config/`）
 > 已作废。** 现在用的是 `go.laravel.com` v0.2.0，入口是 `go run . <cmd>`。
 > 仍然有效的部分：PHP 语义对齐（bcrypt、SHA-256 纹理 hash、时间格式、无符号主键）、
-> 五方言 SQL 差异、路由契约、i18n 与视图契约、存量库兼容策略。
+> 路由契约、i18n 与视图契约、存量库兼容策略。
+> 注意：自 2026-12-05 起数据层也完全迁到框架（migrations + 查询构造器/模型），
+> 文中关于 `internal/db`、go-mssqldb、手写 SQL 的描述仅作迁移历史记录。
 > 现状见 [PROGRESS.md](PROGRESS.md) §0、[DB-MATRIX.md](DB-MATRIX.md) 与 [ACCEPTANCE.md](ACCEPTANCE.md)。
 
 > 记录与 PHP 源/Java/.NET 参考实现的契约、决策与踩坑。新增映射关系追加到这里。

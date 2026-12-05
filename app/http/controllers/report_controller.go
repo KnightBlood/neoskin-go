@@ -1,7 +1,6 @@
 package controllers
 
 import (
-	"database/sql"
 	nethttp "net/http"
 	"reflect"
 
@@ -9,7 +8,6 @@ import (
 
 	"go.laravel.com/web"
 
-	"neoskin/internal/db"
 	"neoskin/internal/model"
 	"neoskin/internal/repo"
 	"neoskin/internal/runtime"
@@ -42,7 +40,7 @@ func toReportJSON(row repo.ReportRow) reportJSON {
 
 // Submit 处理 POST /skinlib/report。
 func (r *ReportController) Submit(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -51,7 +49,7 @@ func (r *ReportController) Submit(ctx httpctx.Context) *web.Response {
 			"message": "Unauthenticated.",
 		})
 	}
-	if denied := requireVerified(ctx, user, service.NewOption(conn, dialect)); denied != nil {
+	if denied := requireVerified(ctx, user, service.NewOption(ctx.Raw())); denied != nil {
 		return denied
 	}
 
@@ -68,7 +66,7 @@ func (r *ReportController) Submit(ctx httpctx.Context) *web.Response {
 		return validationFailed(ctx, errs)
 	}
 
-	textures := repo.NewTextureRepository(conn, dialect)
+	textures := repo.NewTextureRepository(ctx.Raw())
 	texture, err := textures.FindByTid(tid)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -77,14 +75,14 @@ func (r *ReportController) Submit(ctx httpctx.Context) *web.Response {
 		return validationFailed(ctx, map[string][]string{"tid": {vExists(ctx, "tid")}})
 	}
 
-	reports := repo.NewReportRepository(conn, dialect)
+	reports := repo.NewReportRepository(ctx.Raw())
 	if exists, _ := reports.Exists(user.UID, tid); exists {
 		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "skinlib.report.duplicate"),
 		})
 	}
 
-	options := service.NewOption(conn, dialect)
+	options := service.NewOption(ctx.Raw())
 	score := options.Int("reporter_score_modification", 0)
 	if score < 0 && user.Score < -score {
 		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
@@ -95,7 +93,7 @@ func (r *ReportController) Submit(ctx httpctx.Context) *web.Response {
 	if _, err := reports.Insert(tid, texture.Uploader, user.UID, reason); err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
-	_ = repo.NewUserRepository(conn, dialect).UpdateScore(user.UID, user.Score+score)
+	_ = repo.NewUserRepository(ctx.Raw()).UpdateScore(user.UID, user.Score+score)
 
 	return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 		"code": 0, "message": t(ctx, "skinlib.report.success"),
@@ -104,7 +102,7 @@ func (r *ReportController) Submit(ctx httpctx.Context) *web.Response {
 
 // Manage 处理 GET /admin/reports/list、/api/admin/reports。
 func (r *ReportController) Manage(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, resp := requireAdmin(ctx)
+	user, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
@@ -115,7 +113,7 @@ func (r *ReportController) Manage(ctx httpctx.Context) *web.Response {
 		page = 1
 	}
 	const perPage = 9
-	reports := repo.NewReportRepository(conn, dialect)
+	reports := repo.NewReportRepository(ctx.Raw())
 	total, _ := reports.CountAll()
 	rows, err := reports.PageAll(perPage, (page-1)*perPage)
 	if err != nil {
@@ -130,7 +128,7 @@ func (r *ReportController) Manage(ctx httpctx.Context) *web.Response {
 
 // Track 处理 GET /api/user/reports：当前用户提交的举报（分页）。
 func (r *ReportController) Track(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -152,14 +150,14 @@ func (r *ReportController) Track(ctx httpctx.Context) *web.Response {
 		perPage = 100
 	}
 
-	reports := repo.NewReportRepository(conn, dialect)
+	reports := repo.NewReportRepository(ctx.Raw())
 	total, _ := reports.CountByReporter(user.UID)
 	rows, err := reports.PageByReporter(user.UID, perPage, (page-1)*perPage)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 
-	textures := repo.NewTextureRepository(conn, dialect)
+	textures := repo.NewTextureRepository(ctx.Raw())
 	data := make([]httpctx.Json, 0, len(rows))
 	for _, row := range rows {
 		name := ""
@@ -176,13 +174,13 @@ func (r *ReportController) Track(ctx httpctx.Context) *web.Response {
 
 // Review 处理 PUT /admin/reports/{report}、/api/admin/reports/{report}。
 func (r *ReportController) Review(ctx httpctx.Context) *web.Response {
-	admin, conn, dialect, resp := requireAdmin(ctx)
+	admin, resp := requireAdmin(ctx)
 	if resp != nil {
 		return resp
 	}
 
 	reportID := ctx.Request().RouteInt("report")
-	reports := repo.NewReportRepository(conn, dialect)
+	reports := repo.NewReportRepository(ctx.Raw())
 	report, err := reports.Find(reportID)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -198,9 +196,9 @@ func (r *ReportController) Review(ctx httpctx.Context) *web.Response {
 		})
 	}
 
-	options := service.NewOption(conn, dialect)
-	users := repo.NewUserRepository(conn, dialect)
-	textures := repo.NewTextureRepository(conn, dialect)
+	options := service.NewOption(ctx.Raw())
+	users := repo.NewUserRepository(ctx.Raw())
+	textures := repo.NewTextureRepository(ctx.Raw())
 	modification := options.Int("reporter_score_modification", 0)
 	reward := options.Int("reporter_reward_score", 0)
 
@@ -297,36 +295,34 @@ func paginatorJSON(ctx httpctx.Context, data any, total, page, perPage int) http
 	}
 }
 
-func requireAdmin(ctx httpctx.Context) (*model.User, *sql.DB, *db.Dialect,
-	*web.Response) {
-	user, conn, dialect, err := currentUser(ctx)
+func requireAdmin(ctx httpctx.Context) (*model.User, *web.Response) {
+	user, err := currentUser(ctx)
 	if err != nil {
-		return nil, nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
+		return nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return nil, nil, nil, ctx.Response().Json(nethttp.StatusUnauthorized,
+		return nil, ctx.Response().Json(nethttp.StatusUnauthorized,
 			httpctx.Json{"message": "Unauthenticated."})
 	}
 	if !user.IsAdmin() {
-		return nil, nil, nil, ctx.Response().String(nethttp.StatusForbidden, "Forbidden")
+		return nil, ctx.Response().String(nethttp.StatusForbidden, "Forbidden")
 	}
-	return user, conn, dialect, nil
+	return user, nil
 }
 
 // requireAdminPage 是后台 HTML 页面的守卫，对应 PHP 的
 // `authorize` + `can:admin` 中间件：未登录的浏览器请求重定向到登录页
 // （而不是返回 JSON 401），已登录但非管理员返回 403。
-func requireAdminPage(ctx httpctx.Context) (*model.User, *sql.DB, *db.Dialect,
-	*web.Response) {
-	user, conn, dialect, err := currentUser(ctx)
+func requireAdminPage(ctx httpctx.Context) (*model.User, *web.Response) {
+	user, err := currentUser(ctx)
 	if err != nil {
-		return nil, nil, nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
+		return nil, ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	if user == nil {
-		return nil, nil, nil, ctx.Response().Redirect(nethttp.StatusFound, "/auth/login")
+		return nil, ctx.Response().Redirect(nethttp.StatusFound, "/auth/login")
 	}
 	if !user.IsAdmin() {
-		return nil, nil, nil, ctx.Response().String(nethttp.StatusForbidden, "Forbidden")
+		return nil, ctx.Response().String(nethttp.StatusForbidden, "Forbidden")
 	}
-	return user, conn, dialect, nil
+	return user, nil
 }

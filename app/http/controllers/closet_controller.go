@@ -38,7 +38,7 @@ type closetTextureJSON struct {
 
 // List 处理 GET /api/closet、/user/closet/list、/user/closet。
 func (r *ClosetController) List(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -59,7 +59,7 @@ func (r *ClosetController) List(ctx httpctx.Context) *web.Response {
 		perPage = 6
 	}
 
-	closet := repo.NewClosetRepository(conn, dialect)
+	closet := repo.NewClosetRepository(ctx.Raw())
 	total, err := closet.Count(user.UID, category, search)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -114,7 +114,7 @@ func (r *ClosetController) List(ctx httpctx.Context) *web.Response {
 
 // IDs 处理 GET /user/closet/ids。
 func (r *ClosetController) IDs(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -124,7 +124,7 @@ func (r *ClosetController) IDs(ctx httpctx.Context) *web.Response {
 		})
 	}
 
-	ids, err := repo.NewClosetRepository(conn, dialect).AllIDs(user.UID)
+	ids, err := repo.NewClosetRepository(ctx.Raw()).AllIDs(user.UID)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -137,7 +137,7 @@ func (r *ClosetController) IDs(ctx httpctx.Context) *web.Response {
 
 // Add 处理 POST /api/closet、POST /user/closet。
 func (r *ClosetController) Add(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -160,10 +160,10 @@ func (r *ClosetController) Add(ctx httpctx.Context) *web.Response {
 		return validationFailed(ctx, errs)
 	}
 
-	options := service.NewOption(conn, dialect)
-	textures := repo.NewTextureRepository(conn, dialect)
-	closet := repo.NewClosetRepository(conn, dialect)
-	users := repo.NewUserRepository(conn, dialect)
+	options := service.NewOption(ctx.Raw())
+	textures := repo.NewTextureRepository(ctx.Raw())
+	closet := repo.NewClosetRepository(ctx.Raw())
+	users := repo.NewUserRepository(ctx.Raw())
 
 	cost := options.Int("score_per_closet_item", 0)
 	if user.Score < cost {
@@ -211,7 +211,7 @@ func (r *ClosetController) Add(ctx httpctx.Context) *web.Response {
 
 // Rename 处理 PUT /api/closet/{tid}、/user/closet/{tid}。
 func (r *ClosetController) Rename(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -229,7 +229,7 @@ func (r *ClosetController) Rename(ctx httpctx.Context) *web.Response {
 		})
 	}
 
-	closet := repo.NewClosetRepository(conn, dialect)
+	closet := repo.NewClosetRepository(ctx.Raw())
 	item, err := closet.FindItem(user.UID, tid)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
@@ -250,7 +250,7 @@ func (r *ClosetController) Rename(ctx httpctx.Context) *web.Response {
 
 // Remove 处理 DELETE /api/closet/{tid}、/user/closet/{tid}。
 func (r *ClosetController) Remove(ctx httpctx.Context) *web.Response {
-	user, conn, dialect, err := currentUser(ctx)
+	user, err := currentUser(ctx)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
@@ -261,10 +261,10 @@ func (r *ClosetController) Remove(ctx httpctx.Context) *web.Response {
 	}
 
 	tid := ctx.Request().RouteInt("tid")
-	options := service.NewOption(conn, dialect)
-	closet := repo.NewClosetRepository(conn, dialect)
-	textures := repo.NewTextureRepository(conn, dialect)
-	users := repo.NewUserRepository(conn, dialect)
+	options := service.NewOption(ctx.Raw())
+	closet := repo.NewClosetRepository(ctx.Raw())
+	textures := repo.NewTextureRepository(ctx.Raw())
+	users := repo.NewUserRepository(ctx.Raw())
 
 	item, err := closet.FindItem(user.UID, tid)
 	if err != nil {
