@@ -187,7 +187,7 @@ func (r *SkinlibController) skinlibShell(ctx httpctx.Context, titleKey string,
 
 func renderSkinlibPage(ctx httpctx.Context, name string, data *view.SkinlibData,
 	translator *i18n.Translator) *web.Response {
-	body, err := view.Render(name, data, translator)
+	body, err := renderPage(ctx, translator, name, data)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}

@@ -3,6 +3,8 @@ package controllers
 import (
 	"sync"
 
+	goview "go.laravel.com/view"
+
 	httpctx "neoskin/app/http/httpctx"
 
 	localeMiddleware "neoskin/app/http/middleware"
@@ -36,3 +38,8 @@ func t(ctx httpctx.Context, key string, params ...string) string {
 }
 
 var _ sync.Locker // 保留 sync 导入供未来缓存扩展
+
+// renderPage 用给定翻译器渲染页面（框架 view 引擎；翻译器随 ctx 传给 t 函数）。
+func renderPage(ctx httpctx.Context, translator *i18n.Translator, name string, data any) ([]byte, error) {
+	return goview.Render(i18n.WithTranslator(ctx.Raw().Context(), translator), name, data)
+}

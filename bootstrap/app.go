@@ -1,7 +1,9 @@
 package bootstrap
 
 import (
+	"context"
 	"fmt"
+	"html/template"
 	"net"
 	"net/url"
 	"os"
@@ -20,8 +22,10 @@ import (
 	"neoskin/app/console"
 	"neoskin/database/migrations"
 	"neoskin/db/sqlsrv"
+	"neoskin/internal/i18n"
 	"neoskin/internal/mailer"
 	"neoskin/internal/runtime"
+	"neoskin/internal/view"
 	"neoskin/routes"
 )
 
@@ -36,6 +40,17 @@ func Options() laravel.Options {
 		Routes: laravel.Routes{
 			Web:    routes.Web,
 			Health: "/__neoskin/health",
+		},
+		// 页面模板：resources/views（每个 {{template "x"}} 引用对应同名文件）。
+		Views: os.DirFS(filepath.Join("resources", "views")),
+		// 自定义模板函数：t 按请求 locale 翻译（翻译器由控制器渲染时放入上下文）。
+		ViewFuncs: func(ctx context.Context) template.FuncMap {
+			return template.FuncMap{
+				"t": func(key string, params ...string) string {
+					return i18n.TranslatorFrom(ctx).Trans(key, view.Pairs(params))
+				},
+				"nonce": func() string { return "" },
+			}
 		},
 		Drivers: []db.Driver{
 			sqlite.Driver,

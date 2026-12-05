@@ -109,7 +109,7 @@ func adminPageData(ctx httpctx.Context, titleKey string,
 
 func renderAdminPage(ctx httpctx.Context, name string, data *view.UserData,
 	translator *i18n.Translator) *web.Response {
-	body, err := view.Render(name, data, translator)
+	body, err := renderPage(ctx, translator, name, data)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}

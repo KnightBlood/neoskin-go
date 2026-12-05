@@ -2,6 +2,8 @@
 package i18n
 
 import (
+	"context"
+
 	"fmt"
 	"os"
 	"path/filepath"
@@ -181,4 +183,21 @@ func applyParams(value string, params ...map[string]string) string {
 		replacements = append(replacements, ":"+key, params[0][key])
 	}
 	return strings.NewReplacer(replacements...).Replace(value)
+}
+
+// translatorKey 是上下文中翻译器的键（供框架 view 的 t 函数读取）。
+type translatorKey struct{}
+
+// WithTranslator 把翻译器放进上下文（框架 view.Render 的 ctx 链路）。
+func WithTranslator(ctx context.Context, translator *Translator) context.Context {
+	return context.WithValue(ctx, translatorKey{}, translator)
+}
+
+// TranslatorFrom 从上下文取翻译器；缺失时回退英文（仅启动期解析等场景）。
+func TranslatorFrom(ctx context.Context) *Translator {
+	if translator, ok := ctx.Value(translatorKey{}).(*Translator); ok && translator != nil {
+		return translator
+	}
+
+	return New("en", nil)
 }

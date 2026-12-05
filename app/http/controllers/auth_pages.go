@@ -34,7 +34,7 @@ func renderAuthPage(ctx httpctx.Context, page, titleKey string,
 		Error:     errMessage,
 		Nickname:  nickname,
 	}
-	body, err := view.Render(page, data, translator)
+	body, err := renderPage(ctx, translator, page, data)
 	if err != nil {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}

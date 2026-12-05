@@ -1,0 +1,27 @@
+{{define "user-open"}}<!DOCTYPE html>
+<html lang="{{.Locale}}">
+  <head>
+    {{template "head" .}}
+    <title>{{.Title}} - {{.SiteName}}</title>
+  </head>
+
+  <body class="{{if .DarkMode}}dark-mode {{end}}hold-transition sidebar-mini">
+    <div class="wrapper">
+      {{template "user-header" .}}
+      {{template "user-sidebar" .}}
+      <div class="content-wrapper">
+        <div class="content-header">
+          <div class="container-fluid">
+            <div class="d-flex justify-content-between flex-wrap">
+              <div>
+                <h1 class="m-0">{{.Title}}</h1>
+              </div>
+              <div>
+                <div class="breadcrumb"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <section class="content">
+          <div class="container-fluid">
+{{end}}

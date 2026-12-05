@@ -1,15 +1,16 @@
-// Package view 提供页面模板渲染与静态资源定位。
+// Package view 提供页面渲染的数据结构与静态资源定位。
+//
+// 模板渲染走框架的 go.laravel.com/view（模板位于 resources/views，每个
+// {{template "x"}} 引用对应同名文件 x.tmpl；ViewFuncs 在 bootstrap 注册，
+// t 的翻译器由请求上下文携带，见 internal/i18n 的 WithTranslator）。
 package view
 
 import (
-	"bytes"
 	"html/template"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
-	"neoskin/internal/i18n"
 	"neoskin/internal/plugin"
 )
 
@@ -221,52 +222,16 @@ type SkinlibData struct {
 	ExtraJSON       template.JS
 }
 
-var (
-	// Root 是页面模板目录（测试可覆盖）。
-	Root      = filepath.Join("resources", "pages")
-	parseOnce sync.Once
-	templates *template.Template
-	parseErr  error
-)
-
-func load(translator *i18n.Translator) (*template.Template, error) {
-	parseOnce.Do(func() {
-		files, err := filepath.Glob(filepath.Join(Root, "*.tmpl"))
-		if err != nil {
-			parseErr = err
-			return
-		}
-		funcs := template.FuncMap{
-			"t": func(key string, params ...string) string {
-				return translator.Trans(key, pairs(params))
-			},
-			"nonce": func() string { return "" },
-		}
-		templates, parseErr = template.New("views").Funcs(funcs).ParseFiles(files...)
-	})
-	if parseErr != nil {
-		return nil, parseErr
-	}
-	// 每次渲染时更新 t 的绑定 translator（ParseFiles 只做一次）。
-	return templates.Clone()
-}
-
-// Render 渲染指定模板（例如 "home"）。
-func Render(name string, data any, translator *i18n.Translator) ([]byte, error) {
-	set, err := load(translator)
-	if err != nil {
-		return nil, err
-	}
-	set = set.Funcs(template.FuncMap{
-		"t": func(key string, params ...string) string {
-			return translator.Trans(key, pairs(params))
-		},
-	})
-	var buffer bytes.Buffer
-	if err := set.ExecuteTemplate(&buffer, name, data); err != nil {
-		return nil, err
-	}
-	return buffer.Bytes(), nil
+// SetupData 是安装向导页面（setup.*）的数据。
+type SetupData struct {
+	Locale     string
+	Title      string
+	CSRF       string
+	Version    string
+	Error      string
+	Values     map[string]string
+	StyleCSS   string
+	SpectreCSS string
 }
 
 // Asset 优先返回 public/app 下匹配前缀/后缀的真实文件，否则使用 fallback。
@@ -318,22 +283,11 @@ func ColorMode(navbarColor string) string {
 	return "dark"
 }
 
-func pairs(values []string) map[string]string {
+// Pairs 把 key/value 交替的参数列表转成映射（模板 t 函数的参数形态）。
+func Pairs(values []string) map[string]string {
 	result := map[string]string{}
 	for index := 0; index+1 < len(values); index += 2 {
 		result[values[index]] = values[index+1]
 	}
 	return result
-}
-
-// SetupData 是安装向导页面（setup.*）的数据。
-type SetupData struct {
-	Locale     string
-	Title      string
-	CSRF       string
-	Version    string
-	Error      string
-	Values     map[string]string
-	StyleCSS   string
-	SpectreCSS string
 }
