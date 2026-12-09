@@ -8,7 +8,7 @@
 Laravel Go（`go.laravel.com`）实现的 **NeoSkin** 后端（Minecraft 皮肤托管平台），迁移自 `blessing-skin-server-Laravel13`（6.0.11_patch）。
 
 > **当前状态：迁移完成（2026-12-05 校准）。**
-> 框架已从 Goravel 换成官方 `go.laravel.com v0.2.0`，Goravel/GORM 依赖与代码全部移除。
+> 框架已从 Goravel 换成官方 `go.laravel.com v0.3.0`，Goravel/GORM 依赖与代码全部移除。
 > 数据访问也已完全切到框架：17 张表由框架 migrations + schema builder 建立，
 > 查询统一走 `models`（Eloquent 风格）与 `db.Table` 查询构造器，手写 SQL/DDL 与
 > `go-mssqldb` 依赖已删除。
@@ -19,7 +19,7 @@ Laravel Go（`go.laravel.com`）实现的 **NeoSkin** 后端（Minecraft 皮肤�
 ## 技术栈
 
 - **语言**：Go 1.27（`go.mod`）
-- **框架**：`go.laravel.com v0.2.0`（Laravel 风格：路由、中间件、会话、CSRF、校验、迁移、控制台）
+- **框架**：`go.laravel.com v0.3.0`（Laravel 风格：路由、中间件、会话、CSRF、校验、迁移、控制台）
 - **数据访问**：框架 `go.laravel.com/db`（查询构造器 + `model` ORM）。
   表结构定义在 `database/migrations`，模型在 `models`，仓储（`internal/repo`）
   只负责把模型映射回 PHP 兼容的领域结构，不再包含任何 SQL 字符串

@@ -5,8 +5,7 @@ go 1.27
 require (
 	github.com/HugoSmits86/nativewebp v1.3.0
 	github.com/joho/godotenv v1.5.1
-	go.laravel.com v0.2.0
-	golang.org/x/crypto v0.59.0
+	go.laravel.com v0.3.0
 	golang.org/x/image v0.47.0
 	gopkg.in/yaml.v3 v3.0.1
 )
@@ -43,6 +42,7 @@ require (
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.0 // indirect
 	go.uber.org/atomic v1.12.0 // indirect
+	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/net v0.62.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect

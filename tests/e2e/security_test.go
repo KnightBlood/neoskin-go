@@ -55,11 +55,15 @@ func TestSecurityFlows(t *testing.T) {
 		client := newSession(t)
 		_ = csrfToken(t, client, base+"/auth/login")
 
-		// 有 session 但不带 CSRF token：Laravel 返回 419。
+		// 有 session 但不带 CSRF token：0.3.0 起返回 403（不再是 419），
+		// 并用 X-CSRF-Error 响应头区分 CSRF 失败与其他 403。
 		response, _ := postJSON(t, client, base+"/auth/login",
 			`{"identification":"a@example.com","password":"secret123"}`, "")
-		if response.StatusCode != 419 {
-			t.Fatalf("missing csrf status=%d want 419", response.StatusCode)
+		if response.StatusCode != http.StatusForbidden {
+			t.Fatalf("missing csrf status=%d want 403", response.StatusCode)
+		}
+		if got := response.Header.Get("X-CSRF-Error"); got != "token-mismatch" {
+			t.Fatalf("missing csrf header X-CSRF-Error=%q want token-mismatch", got)
 		}
 
 		// 携带 token 后进入正常校验流程（空字段 → 422）。

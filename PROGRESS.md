@@ -6,7 +6,7 @@
 
 ## 0. 框架迁移（2026-12-03 ~ 12-05，已完成）
 
-框架从 **Goravel** 换成官方 **laravel-go (go.laravel.com v0.2.0)**；
+框架从 **Goravel** 换成官方 **laravel-go (go.laravel.com v0.3.0)**；
 2026-12-05 进一步把数据层也完全交给框架（不再保留自研 SQL/DDL）：
 
 | 项 | 状态 |
@@ -457,3 +457,20 @@
 
 - `go get go.laravel.com@v0.2.0`，`go build` / `go vet` 一次通过——源码级兼容，零改动。
 - 验证：`go test ./... -count=1` 全部包通过（含 tests/e2e 37s、tests/browser）。
+
+### 2026-12-09（框架升级：go.laravel.com v0.2.0 → v0.3.0）
+
+- `go get go.laravel.com@v0.3.0`，`go build` / `go vet` / `gofmt` 干净——**源码级兼容，零代码改动**。
+- 按框架 `docs/upgrade.md` 的「What to search for」逐项核对：
+  1. **CSRF 失败改为 403**（不再是 419 / `Page Expired`）：响应带
+     `X-Csrf-Error: token-mismatch`。`tests/e2e/security_test.go` 断言同步改成 403 + 该响应头。
+     遗留 SPA（`public/app`，PHP 时代的打包产物）里 `419` 分支会落到 `403` 警告弹窗，
+     文案变成框架的 `CSRF token mismatch.`；新前端（`/app-next`）没有 419 逻辑，不受影响。
+  2. **维护模式移除**：本项目从未使用 `down` / `up` / `PreventRequestsDuringMaintenance`。
+  3. **`auth.Authenticatable`**：会话守卫仍是自研（`internal/laravel`），未接入框架 `auth` 包，无需实现该接口。
+  4. **兜底只处理 GET/HEAD**：本项目的 fallback 就是 PHP 的 `GET /{player}`（CustomSkinAPI），
+     语义反而更贴近 PHP；非 GET 的未知路径现在直接 404。
+  5. **storage 盘挂载改普通路由**：没有挂公开盘，`route:list` 无变化。
+  6. **cache / storage / redis / db.Writer 旧签名**（`cache.Named`、`Disk.Metadata`、`redis.Default`、
+     `db.Writer` 返回 `*db.DB`）：项目内 grep 无使用点，均已在 0.2.0 批次迁完。
+- 验证：`go test ./... -count=1` 全绿（`tests/e2e` 29.5s、`tests/browser` 2.1s）。

@@ -3,7 +3,7 @@
 > 最后更新：2026-11-06（框架部分为 Goravel 时期笔记，**已归档**）
 
 > ⚠️ **本文档中与框架相关的部分（Goravel facade、`artisan` 入口、GORM、`config/`）
-> 已作废。** 现在用的是 `go.laravel.com` v0.2.0，入口是 `go run . <cmd>`。
+> 已作废。** 现在用的是 `go.laravel.com` v0.3.0，入口是 `go run . <cmd>`。
 > 仍然有效的部分：PHP 语义对齐（bcrypt、SHA-256 纹理 hash、时间格式、无符号主键）、
 > 路由契约、i18n 与视图契约、存量库兼容策略。
 > 注意：自 2026-12-05 起数据层也完全迁到框架（migrations + 查询构造器/模型），
