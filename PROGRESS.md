@@ -30,6 +30,7 @@
 | 密码哈希 | `internal/php` 里直接调 `x/crypto/bcrypt` 并手拼 `$2y$` | 框架 `go.laravel.com/hash`（`Make`/`Check`，同为 `$2y$`，仍与 PHP 互认） |
 | 文件存储 | `internal/storage` 自己 `os.WriteFile`、拼 `storage/textures/<hash>` | 框架 `go.laravel.com/storage`：`bootstrap` 注册 `textures` 盘，控制器经 `textureExists/textureRead/textureWrite/textureModified/textureDelete` 调用 |
 | 缓存 | `app/facades` 里 60 行进程内 map 缓存 | 框架 `go.laravel.com/cache`（默认 `memory` store） |
+| 随机串 | `internal/auth/random.go` 手写 `crypto/rand`+字母数字表 | 框架 `go.laravel.com/str`（`str.Random`，同为 62 字符表 + `crypto/rand`，等价） |
 
 > `internal/storage` 与 `app/facades.Cache` 已删除；`internal/php` 只保留 PHP 时间格式与 SHA-256。
 
@@ -82,7 +83,7 @@
 | Phase 4 管理端 | 90% | 全部页面与 API 已接通（Users/Players/Closet/Options/Customize/Score/Resource/i18n/Communications/Status/Chart/Plugins/Update）；剩余交互细节对齐 |
 | Phase 5 安装向导 | 100% | `/setup` 欢迎页、数据库表单、信息表单、完成页（HTML）+ 建表/管理员/install.lock；全局 `RedirectToSetup` 已启用（未安装 302、请求期自动 `update`） |
 | Phase 6 模板/页面 | 100% | 首页 + 认证页 + 用户中心 + 皮肤库 + 管理端全部页面（含通信可视化编辑器）+ i18n |
-| Phase 7 插件系统 | 80% | 清单/启停/删除/上传/wget/市场 + Go 原生 Hook 7 方法/Filter/24 事件；插件市场缓存与 PHP 插件代码执行未支持 |
+| Phase 7 插件系统 | 90% | 清单/启停/删除/上传/wget/市场 + Go 原生 Hook 7 方法/Filter/24 事件；市场 registry 30 分钟缓存 + semver 依赖求解（`unsatisfied`/`conflicts`/下载拦截，与 PHP/Rust 对齐）；PHP 插件代码执行按 D-001 不移植 |
 | Phase 8 测试/CI | 100% | `go build/vet/test ./...` 全绿；CI 五个 job（Build & test、6 平台矩阵、race+coverage、Playwright E2E、四方言真库矩阵）全绿（`CI#46`） |
 
 ## 3. 已完成的功能
@@ -278,11 +279,12 @@
   访问 `/user/profile` 恢复登录态；篡改 HMAC 段被拒；logout 后 DB token 轮换 +
   旧 cookie 失效；不带 `keep` 的登录不下发 remember cookie。
 - 登录安全对齐 PHP `AuthController`：新增 `internal/captcha` 失败计数器：
-  - 按进程内缓存实现按 IP 的登录失败计数（失败 +1 且刷新 1h TTL，成功登录清零），超过 3 次要求验证码；
+  - 按 IP 的登录失败计数（失败 +1 且刷新 1h TTL，成功登录清零），超过 3 次要求验证码；
+    - 2026-12-12：从进程内 map 迁到框架 `go.laravel.com/cache`（键 `sha1('login_fails_'+ip)`，`get→+1→put(1h)` 滑动窗口），随部署配置的 cache store 持久化、多实例共享，对齐 PHP 默认 Cache；刻意不用 `Increment/IncrementOrAdd`（固定窗口，偏离 PHP）。
   - 登录页 `#blessing-extra` 按 IP 计数输出 `tooManyFails`；
   - 未注册账号返回 `code:2 + auth.validation.user`（用户不存在），且不计入失败次数（与 PHP 一致）。
 - 新增 reCAPTCHA v2 线上校验：`verifyCaptcha(ctx, options, input)` 实现 PHP `Rules\Captcha` 语义——配置 `recaptcha_secretkey` 时走 `recaptcha.net/api/siteverify`，否则消费本地 session 验证码；接入登录（失败 >3 次）、注册、忘记密码三条链路。
-- 单测：`internal/captcha`（siteverify 成功/失败/无可达网络、失败计数增/查/清零/过期）；HTTP 手工验证：失败计数 1..4 → 第 5 次触发 422 captcha、登录页 `tooManyFails:true`、重启后归零、未注册账号 code 2。
+- 单测：`internal/captcha`（siteverify 成功/失败/无可达网络；失败计数用 `laraveltest` 启动带 cache 的 app scope，覆盖增/查/清零/过期 + 滑动窗口）；HTTP 手工验证：失败计数 1..4 → 第 5 次触发 422 captcha、登录页 `tooManyFails:true`、未注册账号 code 2。
 
 ### 2026-11-01（本轮）
 - API 错误/成功消息接入语言包：新增 `t(ctx,key,...)` 请求级翻译器（locale + `language_lines` 覆盖），覆盖认证/找回/资料/玩家/衣柜/皮肤库/举报/管理端/插件/市场/更新等消息；实测 `?lang=zh_CN` 与 `?lang=en` 返回对应文案。

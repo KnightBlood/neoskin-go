@@ -33,7 +33,7 @@ func (r *AuthController) LoginPage(ctx httpctx.Context) *web.Response {
 		return ctx.Response().Redirect(nethttp.StatusFound, "/user")
 	}
 	options := pageOptions(ctx)
-	tooManyFails := captcha.LoginFails().Count(ctx.Request().Ip()) > captchaRequiredFails
+	tooManyFails := captcha.LoginFailCount(ctx.Raw(), ctx.Request().Ip()) > captchaRequiredFails
 	return renderAuthPage(ctx, "auth_login", "auth.login.title", map[string]any{
 		"tooManyFails": tooManyFails,
 		"recaptcha":    options.Get("recaptcha_sitekey"),
@@ -75,7 +75,7 @@ func (r *AuthController) Login(ctx httpctx.Context) *web.Response {
 	var findErr error
 
 	// PHP：同一 IP 登录失败超过 3 次后要求验证码（本地验证码或 reCAPTCHA）。
-	loginFails := captcha.LoginFails().Count(ctx.Request().Ip())
+	loginFails := captcha.LoginFailCount(ctx.Raw(), ctx.Request().Ip())
 	if loginFails > captchaRequiredFails {
 		options := service.NewOption(ctx.Raw())
 		captchaForm := struct {
@@ -121,7 +121,7 @@ func (r *AuthController) Login(ctx httpctx.Context) *web.Response {
 		})
 	}
 	if !laravelhash.Check(password, user.Password) {
-		fails := captcha.LoginFails().Increment(ctx.Request().Ip())
+		fails := captcha.LoginFailIncrement(ctx.Raw(), ctx.Request().Ip())
 		return ctx.Response().Json(nethttp.StatusOK, httpctx.Json{
 			"code": 1, "message": t(ctx, "auth.validation.password"),
 			"data": httpctx.Json{"login_fails": fails},
@@ -138,7 +138,7 @@ func (r *AuthController) Login(ctx httpctx.Context) *web.Response {
 		return ctx.Response().String(nethttp.StatusInternalServerError, err.Error())
 	}
 	// PHP：登录成功后清空失败计数（Session::forget + Cache::forget）。
-	captcha.LoginFails().Reset(ctx.Request().Ip())
+	captcha.LoginFailReset(ctx.Raw(), ctx.Request().Ip())
 	plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventUserLoggedIn, Payload: user.UID})
 	plugin.DefaultDispatcher.Dispatch(plugin.Event{Name: plugin.EventUserAuthenticated, Payload: user.UID})
 

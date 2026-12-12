@@ -17,6 +17,7 @@ type MarketPackage struct {
 	Version     string         `json:"version"`
 	Readme      string         `json:"readme"`
 	Require     map[string]any `json:"require"`
+	Enchants    map[string]any `json:"enchants"`
 	Dist        struct {
 		URL string `json:"url"`
 	} `json:"dist"`

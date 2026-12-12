@@ -6,6 +6,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/config"
+	"go.laravel.com/laraveltest"
 )
 
 func withVerifyURL(url string, t *testing.T) func() {
@@ -79,48 +83,59 @@ func TestVerifyRecaptcha(t *testing.T) {
 }
 
 func TestLoginFailTracker(t *testing.T) {
-	tracker := newLoginFailTracker()
-	previousNow := trackerNow
-	trackerNow = func() time.Time { return time.Unix(nowUnix, 0) }
-	defer func() { trackerNow = previousNow }()
+	client := laraveltest.New(t, laravel.Options{
+		// 只需一个带缓存后端的 app scope（登录失败计数走框架缓存）。沿用
+		// bootstrap 的归一化：.env 里的 DB_CONNECTION 是驱动名，laravel-go 会
+		// 误当成命名连接去找，清掉它回到框架内嵌默认连接即可，本测试不碰数据库。
+		Configure: func(cfg *config.Config, _ *config.Env) {
+			switch cfg.Database.Default {
+			case "sqlite", "mysql", "mariadb", "pgsql", "postgres":
+				cfg.Database.Default = ""
+			}
+		},
+	})
+	ctx := client.Context()
 
 	ip := "203.0.113.7"
-	if tracker.Count(ip) != 0 {
+	if LoginFailCount(ctx, ip) != 0 {
 		t.Fatal("expected zero failures for unknown IP")
 	}
-	if tracker.Count("") != 0 {
+	if LoginFailCount(ctx, "") != 0 {
 		t.Fatal("expected zero failures for blank IP")
 	}
 
 	for expected := 1; expected <= 5; expected++ {
-		if got := tracker.Increment(ip); got != expected {
+		if got := LoginFailIncrement(ctx, ip); got != expected {
 			t.Fatalf("increment got=%d want=%d", got, expected)
 		}
-		if got := tracker.Count(ip); got != expected {
+		if got := LoginFailCount(ctx, ip); got != expected {
 			t.Fatalf("count got=%d want=%d", got, expected)
 		}
 	}
 
 	// 计数不跨 IP。
-	if got := tracker.Count("203.0.113.8"); got != 0 {
+	if got := LoginFailCount(ctx, "203.0.113.8"); got != 0 {
 		t.Fatalf("expected other IP to be zero, got %d", got)
 	}
 
-	// 过期后归零（TTL 1 小时）。
-	nowUnix += int64((time.Hour + time.Second).Seconds())
-	if got := tracker.Count(ip); got != 0 {
+	// 滑动窗口：每次失败重新计时，距最后一次失败满 1 小时才归零。
+	client.Travel(loginFailTTL + time.Second)
+	if got := LoginFailCount(ctx, ip); got != 0 {
 		t.Fatalf("expected expired counter to be zero, got %d", got)
 	}
 
-	if got := tracker.Increment(ip); got != 1 {
+	if got := LoginFailIncrement(ctx, ip); got != 1 {
 		t.Fatalf("increment after expiry got=%d want=1", got)
 	}
+	// 再前进不足 1 小时仍应保留，证明 put 每次刷新了 TTL（非固定窗口）。
+	client.Travel(loginFailTTL - time.Minute)
+	if got := LoginFailCount(ctx, ip); got != 1 {
+		t.Fatalf("expected sliding counter to survive, got %d", got)
+	}
 
-	tracker.Reset(ip)
-	if got := tracker.Count(ip); got != 0 {
+	LoginFailReset(ctx, ip)
+	if got := LoginFailCount(ctx, ip); got != 0 {
 		t.Fatalf("expected reset counter to be zero, got %d", got)
 	}
-	tracker.Reset("255.255.255.254") // 不存在的键，不应 panic
+	LoginFailReset(ctx, "255.255.255.254") // 不存在的键，不应 panic
 }
-
-var nowUnix int64 = 1730000000

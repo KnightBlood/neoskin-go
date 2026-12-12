@@ -1,100 +1,61 @@
 package captcha
 
 import (
-	"sync"
+	"context"
+	"crypto/sha1"
+	"fmt"
 	"time"
+
+	"go.laravel.com/cache"
 )
 
 // loginFailTTL 对应 PHP `Cache::put(key, $loginFails, 3600)`：每次失败都会
-// 刷新 1 小时的过期时间。
+// 把过期时间重新刷到「当前时刻 + 1 小时」，即滑动窗口（而非固定窗口）。
 const loginFailTTL = time.Hour
 
-// loginFailPruneThreshold 超过该数量时清理过期项，防止无限增长的 map。
-const loginFailPruneThreshold = 10000
-
-// loginFailEntry 是单个 IP 的失败计数（等价 PHP `sha1('login_fails_'.$ip)` 缓存项）。
-type loginFailEntry struct {
-	count     int
-	expiresAt time.Time
+// loginFailKey 复刻 PHP 的缓存键 `sha1('login_fails_'.$ip)`。
+func loginFailKey(ip string) string {
+	return fmt.Sprintf("%x", sha1.Sum([]byte("login_fails_"+ip)))
 }
 
-// trackerNow 便于测试注入时间。
-var trackerNow = time.Now
-
-// LoginFailTracker 维护「登录失败次数」（PHP 在 Laravel Cache 中按 IP 计数），
-// 触发条件 `loginFails > 3` 时要求验证码。
-type LoginFailTracker struct {
-	mu      sync.Mutex
-	entries map[string]*loginFailEntry
-}
-
-func newLoginFailTracker() *LoginFailTracker {
-	return &LoginFailTracker{entries: map[string]*loginFailEntry{}}
-}
-
-var defaultLoginFails = newLoginFailTracker()
-
-// LoginFails 返回进程级单例；重启后计数清零（比 PHP 文件缓存收敛，安全性等价）。
-func LoginFails() *LoginFailTracker {
-	return defaultLoginFails
-}
-
-func validIP(ip string) bool {
-	return ip != ""
-}
-
-// Count 返回该 IP 当前失败次数（过期视为 0）。
-func (t *LoginFailTracker) Count(ip string) int {
-	if t == nil || !validIP(ip) {
+// LoginFailCount 返回该 IP 当前失败次数，等价 PHP `Cache::get($key, 0)`：
+// 键缺失或已过期都视为 0。计数交给框架缓存后端（array/file/database/redis），
+// 因此重启后仍保留、多实例共享，与 PHP 行为对齐。
+func LoginFailCount(ctx context.Context, ip string) int {
+	if ip == "" {
 		return 0
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	entry, ok := t.entries[ip]
-	if !ok || !entry.expiresAt.After(trackerNow()) {
-		if ok {
-			delete(t.entries, ip)
-		}
+	count, ok, err := cache.Get[int](ctx, loginFailKey(ip))
+	if err != nil || !ok {
 		return 0
 	}
-	return entry.count
+
+	return count
 }
 
-// Increment 使失败次数加一并刷新 TTL（`Cache::put(key, $loginFails, 3600)`）。
-func (t *LoginFailTracker) Increment(ip string) int {
-	if t == nil || !validIP(ip) {
+// LoginFailIncrement 使失败次数加一并刷新 1 小时 TTL。
+//
+// 采用 `get → +1 → put(1h)` 而不是缓存的 Increment/IncrementOrAdd——后者保留
+// 首次写入的 TTL（固定窗口），会把 PHP 的「每次失败滑动 1 小时」改成「首次失败起
+// 1 小时」，偏离原版语义。put 每次重新计时，等价 `Cache::put($key, ++$n, 3600)`。
+func LoginFailIncrement(ctx context.Context, ip string) int {
+	if ip == "" {
 		return 0
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	now := trackerNow()
-	entry, ok := t.entries[ip]
-	if !ok || !entry.expiresAt.After(now) {
-		entry = &loginFailEntry{count: 0, expiresAt: now.Add(loginFailTTL)}
-		t.entries[ip] = entry
+	key := loginFailKey(ip)
+	current, _, _ := cache.Get[int](ctx, key)
+	next := current + 1
+	if err := cache.Put(ctx, key, next, loginFailTTL); err != nil {
+		return current
 	}
-	entry.count++
-	entry.expiresAt = now.Add(loginFailTTL)
-	if entry.count > 3 && len(t.entries) > loginFailPruneThreshold {
-		t.pruneLocked(now)
-	}
-	return entry.count
+
+	return next
 }
 
-// Reset 在登录成功后清零（`Cache::forget($loginFailsCacheKey)`）。
-func (t *LoginFailTracker) Reset(ip string) {
-	if t == nil || !validIP(ip) {
+// LoginFailReset 在登录成功后清零（`Cache::forget($key)`）。
+func LoginFailReset(ctx context.Context, ip string) {
+	if ip == "" {
 		return
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	delete(t.entries, ip)
-}
-
-func (t *LoginFailTracker) pruneLocked(now time.Time) {
-	for key := range t.entries {
-		if entry := t.entries[key]; entry.expiresAt.Before(now) {
-			delete(t.entries, key)
-		}
-	}
+	_ = cache.Forget(ctx, loginFailKey(ip))
 }
