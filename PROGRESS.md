@@ -1,12 +1,12 @@
 # NeoSkinGo — 进度快照
 
 > 每次会话结束更新本文件，并在回复末尾给出「进度」一行。
-> 最后更新：2026-12-05（数据层 + 工具层 + 校验全部走框架）。
+> 最后更新：2026-12-20（框架升级到 go.laravel.com v0.4.0）。
 > 仓库：<https://github.com/KnightBlood/neoskin-go>
 
 ## 0. 框架迁移（2026-12-03 ~ 12-05，已完成）
 
-框架从 **Goravel** 换成官方 **laravel-go (go.laravel.com v0.3.0)**；
+框架从 **Goravel** 换成官方 **laravel-go (go.laravel.com v0.4.0)**；
 2026-12-05 进一步把数据层也完全交给框架（不再保留自研 SQL/DDL）：
 
 | 项 | 状态 |
@@ -476,3 +476,26 @@
   6. **cache / storage / redis / db.Writer 旧签名**（`cache.Named`、`Disk.Metadata`、`redis.Default`、
      `db.Writer` 返回 `*db.DB`）：项目内 grep 无使用点，均已在 0.2.0 批次迁完。
 - 验证：`go test ./... -count=1` 全绿（`tests/e2e` 29.5s、`tests/browser` 2.1s）。
+
+### 2026-12-20（框架升级：go.laravel.com v0.3.0 → v0.4.0）
+- `go get go.laravel.com@v0.4.0` + `go mod tidy`：**源码级兼容，零代码改动**
+  （`go build ./...` / `go vet ./...` 直接通过）。
+- 按官方升级文档 `docs/upgrade.md` 的 v0.4.0 各 "What to search for" 逐词检索，全部零命中：
+  本项目只用 `db` 查询构造器 + 自研 `internal/repo`，**没有引入 `go.laravel.com/model`**，
+  所以那一整批关系层改动都不落在我们身上——
+  1. 关系方法改名（`WithQuery→WithWhere`、`LoadQuery→LoadWhere`、`WhereHas→HasWhere`、
+     `WhereDoesntHave→DoesntHaveWhere`、`WhereHasCount→HasCountWhere` 等）：无使用点。
+  2. 关系名移到最后一个参数（`CreateRelated`/`Relate`/`Associate`/`WhereBelongsTo`/`For`/
+     `Has`/`HasOne`/`HasWith`）与接口里的 `string → ...string` 变参化：无使用点。
+  3. **`Attach`/`Detach` 拆成 `Attach`/`AttachTo`**（文档特别警告：传字符串 ID 的旧调用
+     「能编译但会在写入前 panic」）：项目里的 `Attach` 命中只有自研 `auth.AttachCookies`，
+     与框架无关；`Detach` 零命中。
+  4. `r.ValidateInInto → r.ValidateIntoBag`、`r.OnFinish → r.AfterResponse`：均零命中
+     （若用到会是编译错误，已随 build 一起证伪）。
+  5. `env.String/Int/Bool` 兜底变参、`Latest`/`Oldest`/`FromRoute`/`model.Related` 变参化：
+     零命中（命中项都是自研标识符，如 `FindLatestAnnouncement`、`StylesFor`、`Latest` JSON 字段）。
+  6. **行为变更「嵌入 `model.Model` 以跟踪已加载关系」**（`omitzero` 的未加载关系会从省略改成
+     输出 `null`、`LoadMissing` 跳过无匹配、`model.Is` 连带比较连接）：项目无 `model.Model`
+     嵌入也无 `omitzero` 标签，HTTP 响应体契约不受影响——这条是本次唯一可能打破
+     「接口零变更」硬约束的项，已确认不适用。
+- 验证：`go build ./...`、`go vet ./...` 干净；`go test ./internal/... ./app/...` 全绿。

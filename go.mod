@@ -5,7 +5,7 @@ go 1.27
 require (
 	github.com/HugoSmits86/nativewebp v1.3.0
 	github.com/joho/godotenv v1.5.1
-	go.laravel.com v0.3.0
+	go.laravel.com v0.4.0
 	golang.org/x/image v0.47.0
 	gopkg.in/yaml.v3 v3.0.1
 )
