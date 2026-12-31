@@ -1,12 +1,12 @@
 # NeoSkinGo — 进度快照
 
 > 每次会话结束更新本文件，并在回复末尾给出「进度」一行。
-> 最后更新：2026-12-20（框架升级到 go.laravel.com v0.4.0）。
+> 最后更新：2026-12-31（框架升级到 go.laravel.com v0.7.0）。
 > 仓库：<https://github.com/KnightBlood/neoskin-go>
 
 ## 0. 框架迁移（2026-12-03 ~ 12-05，已完成）
 
-框架从 **Goravel** 换成官方 **laravel-go (go.laravel.com v0.4.0)**；
+框架从 **Goravel** 换成官方 **laravel-go (go.laravel.com)**；
 2026-12-05 进一步把数据层也完全交给框架（不再保留自研 SQL/DDL）：
 
 | 项 | 状态 |
@@ -499,3 +499,53 @@
      嵌入也无 `omitzero` 标签，HTTP 响应体契约不受影响——这条是本次唯一可能打破
      「接口零变更」硬约束的项，已确认不适用。
 - 验证：`go build ./...`、`go vet ./...` 干净；`go test ./internal/... ./app/...` 全绿。
+
+### 2026-12-31（框架升级：go.laravel.com v0.4.0 → v0.7.0）
+- `go get go.laravel.com@v0.7.0` + `go mod tidy`：**跨三个小版本仍然零代码改动**
+  （`go build ./...` / `go vet ./...` 直接通过）。新增传递依赖 `github.com/skip2/go-qrcode`
+  （框架自带的二维码能力，非我们引入）。
+- 按官方 `docs/upgrade.md` 的 v0.5.0 / v0.6.0 / v0.7.0 各 "What to search for" 逐词检索（只看
+  `app bootstrap cmd handlers internal models routes database db tests` 下的 `.go`，避开
+  `tests/browser/node_modules`），命中全部为零：
+  1. **v0.7.0 `numeric.Decimal` 不能再 `==` 比较 / 当 map key**：项目零使用 `numeric.Decimal`
+     （积分、存储配额全程 `int`），无 `map[numeric.Decimal]`。
+  2. **v0.7.0 链式任务必须有 `Catch` 方法**：`queue.NewChain(` / `.Catch(` 零命中——本项目不
+     走框架队列（`jobs` 表只是 PHP 遗留 schema）。
+  3. **v0.6.0 复数规则改动（表名/资源参数）**：我们的模型只有 `User/Player/Texture/Option/
+     Report/Notification/Communication/LanguageLine/Scope/OAuth*/Job`，全属规则变化的
+     `Feedback/Medium/Schema/CameraLens/Travel/Energy` 之外；`Report/Notification/
+     Communication/LanguageLine` 另有显式 `TableName()` 兜底。`.Constrained()`、
+     `route.Resource(`、`str.Plural(`、`str.Singular(` 零命中。
+  4. **v0.6.0 `Middleware.Proxies → TrustedProxies`**：`Proxies` 在 `bootstrap/` 零命中
+     （未配反向代理白名单）。
+  5. **v0.6.0 可选方法签名错误改为启动失败**：无命令/作业/工作流/广播事件定义 `Aliases`、
+     `JobOptions`、`BroadcastAs`、`WithTicks` 之类的可选方法，故不会新增启动期报错。
+  6. **v0.6.0 `laravel.BuildServices` 指针按原样存储**：两者均零命中（未用容器）。
+  7. **v0.6.0 `ai.StreamChunk` / `mail.QueuedEmail` 不可 `==`**：均未使用；`internal/mailer`
+     只实现 `mail.Transport` 的 `Send(ctx, *mail.Email)`（本就是 0.5.0 之后的 ctx 形参形态）。
+  8. **v0.5.0 mailable `Build(ctx)` / notification `Messages(ctx, user)` / `Input.Mismatches(ctx)`**：
+     零命中——邮件是自研 `internal/mailer` + `mail.Send`，校验失败消息走自研
+     `app/http/controllers/validation_rules.go`。
+- 行为变更里可能影响「接口零变更」的项，逐条判定：
+  1. **登录限流（5 次/分钟、JSON 改回 429）**：两端都**没有**调用框架
+     `auth.Attempt` / `auth.Validate`，登录是 `hash.Check` + 自研会话写入，且失败计数由
+     `internal/captcha` 自己按 PHP 语义维护，所以框架新增的默认限流不会插入我们的响应流。
+  2. **`ASSET_URL` 现在生效**：仓库内（`.env*`、CI、文档、代码）零引用，静态资源仍走本地
+     `public/app`，行为不变。
+  3. **布尔 `selected`（v0.7.0）**：模板是自研 `internal/view` + Go `html/template`，不使用框架
+     表单助手，无影响。
+  4. **`r.Is` 把 `%2F` 视作路径的一段（影响 CSRF 排除/CORS）**：CSRF 排除只有
+     `bootstrap/app.go` 的 `Except: []string{"api", "api/*"}`，不含通配到编码斜杠的模式，无影响。
+  5. **IPv6 `/64` 归并（v0.5.0）**：**刻意不改**。PHP 原版按单 IP
+     （`sha1('login_fails_' . $ip)`）计数，若换成 `r.IPNetwork()` 会把同段 IPv6 用户合并惩罚，
+     偏离原版语义；文档也把它列为「自建键的可选对齐项」。
+  6. **断线自动重连后重写一次（v0.5.0）**：唯一的相对写入是 `internal/repo/texture.go`
+     `Increment("likes", delta)`。理论上「提交后掉线」会让点赞数多加一次，窗口极窄且该字段
+     非资金类；与 PHP（不重试）的差异记录在此，不做补偿设计。
+  7. **MySQL/MariaDB 死锁回滚整事务、`Upsert` 唯一冲突语义**：项目未用 `Upsert`；事务内错误
+     一律向上返回（不忽略），不会带着已回滚的事务继续写。
+  8. **`zh_TW`/`zh_HK` 不再回读 `lang/zh.json`**：翻译是自研 `resources/lang/<locale>/*.yml`
+     加载器（`internal/i18n`），不依赖框架语言文件回退，无影响。
+- 验证：`gofmt -l` 无输出、`go build ./...`、`go vet ./...` 干净；`go test ./... -count=1`
+  全绿（`tests/e2e` 28.2s、`tests/browser` 1.6s、`models` 2.1s）。
+
