@@ -549,3 +549,14 @@
 - 验证：`gofmt -l` 无输出、`go build ./...`、`go vet ./...` 干净；`go test ./... -count=1`
   全绿（`tests/e2e` 28.2s、`tests/browser` 1.6s、`models` 2.1s）。
 
+### 2027-01-01（CI：macOS arm64 runner 固定为 macos-15）
+- 推送后 `Platform (macos-latest / arm64)` 连续被取消：`runner_name` 为空、steps 列表为空、
+  日志端点 `BlobNotFound`，从 started 到 completed 正好 ~15 分钟——即 job 始终没被分配 runner
+  就到期取消，**与 0.7.0 升级无关**（同 run 的 macos-15-intel / ubuntu×2 / windows×2 /
+  race+coverage / 4 个 DB matrix / Browser E2E 全绿）。
+- 根因：GitHub 已把 `macos-latest` 指向 **macOS 26 arm64**（M1 3 核池），该池近期容量紧张，
+  官方文档也写明 macOS 池在高需求时任务起不来。Go 侧第 3 次重跑侥幸通过，Rust 侧三次都没拿到。
+- 处理（两仓一致）：`ci.yml` 与 `release.yml` 矩阵里的 `macos-latest` 固定为 `macos-15`，
+  同为 M1 arm64 VM，产物目标不变（`darwin/arm64`、`macos-arm64` 资产名不改），只是暂不覆盖 macOS 26。
+
+
